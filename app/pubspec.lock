@@ -1160,14 +1160,14 @@ packages:
       path: "../packages/core"
       relative: true
     source: path
-    version: "0.9.7"
+    version: "0.9.9"
   tupucash_server:
     dependency: "direct dev"
     description:
       path: "../server"
       relative: true
     source: path
-    version: "0.9.7"
+    version: "0.9.9"
   typed_data:
     dependency: transitive
     description:

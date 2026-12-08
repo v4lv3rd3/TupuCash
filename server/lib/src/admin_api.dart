@@ -115,7 +115,10 @@ class AdminApi {
     final r = Router()
       ..post('/admin/api/login', _login)
       ..post('/admin/api/logout', _logout)
-      ..get('/admin/api/session', _a((q, a) async => _json({'user': a.toJson()})))
+      ..get('/admin/api/session', _a((q, a) async => _json({'user': a.toJson(), 'accent': store.adminAccent(a.id)})))
+      ..put('/admin/api/me/accent', _a(_setAccent))
+      ..delete('/admin/api/devices/<id>/record', (Request q, String id) => _a((q, a) => _deleteDevice(q, a, id))(q))
+      ..delete('/admin/api/users/<id>/revoked-devices', (Request q, String id) => _a((q, a) => _deleteRevoked(q, a, id))(q))
       ..get('/admin/api/summary', _a(_summary))
       ..get('/admin/api/users', _a(_users))
       ..post('/admin/api/users', _a(_createUser))
@@ -435,6 +438,28 @@ class AdminApi {
     store.revokeDevice(id);
     _audit(a, 'device.revoke', target: shortId(id));
     return _json({'ok': true});
+  }
+
+  /// Borra un dispositivo con la sesión ya cerrada (para limpiar la lista; uno conectado hay que cerrarlo antes).
+  Future<Response> _deleteDevice(Request q, _Admin a, String id) async {
+    if (!store.deleteRevokedDevice(id)) throw const ApiError(409, 'not_revoked', 'Cierra antes su sesión');
+    _audit(a, 'device.delete', target: shortId(id));
+    return _json({'ok': true});
+  }
+
+  Future<Response> _deleteRevoked(Request q, _Admin a, String id) async {
+    final u = _user(id);
+    final n = store.deleteRevokedDevicesOf(id);
+    _audit(a, 'device.delete', target: u.username, detail: '$n');
+    return _json({'deleted': n});
+  }
+
+  /// Color de acento del panel para este administrador.
+  Future<Response> _setAccent(Request q, _Admin a) async {
+    final accent = _str(await _body(q), 'accent', max: 20);
+    if (!RegExp(r'^[a-z]{2,20}$').hasMatch(accent)) throw const ApiError(400, 'bad_request');
+    store.setAdminAccent(a.id, accent);
+    return _json({'accent': accent});
   }
 
   // ───────────── Huchas ─────────────

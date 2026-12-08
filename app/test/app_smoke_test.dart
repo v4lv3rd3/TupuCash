@@ -10,7 +10,7 @@ import 'package:tupucash/core/ids.dart';
 import 'package:tupucash/data/repository.dart';
 import 'package:tupucash/main.dart';
 import 'package:tupucash/state/providers.dart';
-import 'package:tupucash/ui/account_page.dart' show AccountPage;
+import 'package:tupucash/ui/account_page.dart' show AccountPage, AccountSettingsPage;
 import 'package:tupucash/ui/balance.dart' show BalancePage;
 import 'package:tupucash/ui/charts.dart' show BalanceBars;
 import 'package:tupucash/ui/jar_picker.dart' show JarChip;
@@ -202,9 +202,13 @@ void main() {
 
     await tester.tap(find.text('Banco'));
     await settle(tester);
+    await tester.tap(find.byTooltip('Ajustes de la cuenta'));
+    await settle(tester);
     await tester.tap(find.text('Tipo de cuenta'));
     await settle(tester);
     await tester.tap(find.text('Inversión').last);
+    await settle(tester);
+    await tester.tap(find.byType(BackButton));
     await settle(tester);
     await tester.tap(find.byType(BackButton));
     await settle(tester);
@@ -260,6 +264,8 @@ void main() {
     await tester.tap(find.text('Saldo').last);
     await settle(tester);
     await tester.tap(find.text('Banco'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Ajustes de la cuenta'));
     await settle(tester);
     await tester.scrollUntilVisible(find.text('Eliminar cuenta'), 300);
     await tester.tap(find.text('Eliminar cuenta'));
@@ -335,6 +341,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Banco'));
     await settle(tester);
+    await tester.tap(find.byTooltip('Ajustes de la cuenta'));
+    await settle(tester);
     await tester.tap(find.text('Cuenta remunerada'));
     await settle(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Interés'), '2,5');
@@ -359,6 +367,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Gastos fijos'));
     await settle(tester);
+    await tester.tap(find.byTooltip('Ajustes de la cuenta'));
+    await settle(tester);
     await tester.tap(find.text('Cuenta remunerada'));
     await settle(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Interés'), '2');
@@ -382,6 +392,31 @@ void main() {
     expect(rules.single.pooled.map(name).toSet(), {'Gastos fijos', 'Gastos variables'});
     // La ficha de «Gastos fijos» dice por dónde cobra.
     expect(find.text('Cobra intereses a través de «Banco»'), findsOneWidget);
+  });
+
+  testWidgets('interés acumulado: en Saldo, en la ficha de la cuenta y su desglose', (tester) async {
+    await pumpApp(tester, setup: () async {
+      final id = await repo.createAccount(jarId: jarId, name: 'Revolut', group: 'available', currency: 'EUR', locale: 'es');
+      await repo.adjustOpening(jarId: jarId, accountId: id, diff: 1000000, currency: 'EUR');
+      final from = dateKey(DateTime.now().subtract(const Duration(days: 10)));
+      await db.customStatement("UPDATE transactions SET date = '$from' WHERE kind = 'opening'");
+      final now = nowMs();
+      await db.into(db.interestRules).insert(InterestRulesCompanion.insert(
+          id: newId(), createdAt: now, updatedAt: now, jarId: jarId, accountId: id, validFrom: from, rate: '2.5',
+          rateType: const Value('apy'), frequency: const Value('monthly'), payDay: Value(DateTime.now().add(const Duration(days: 5)).day.clamp(1, 28)),
+          compound: const Value(false), basis: const Value('average'), withholdingPct: const Value('19'), lastPaid: Value(from)));
+    });
+    await tester.tap(find.text('Saldo').last);
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('REMUNERACIÓN'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('REMUNERACIÓN'), findsOneWidget);
+    await tester.tap(find.text('Revolut').first);
+    await settle(tester);
+    expect(find.text('Interés acumulado'), findsOneWidget);
+    await tester.tap(find.text('Interés acumulado'));
+    await settle(tester);
+    expect(find.text('Bruto'), findsOneWidget);
+    expect(find.text('Retención (19 %)'), findsOneWidget);
   });
 
   testWidgets('categorías: cambiar icono con la galería y borrar moviendo movimientos', (tester) async {
@@ -495,7 +530,9 @@ void main() {
     await tester.tap(find.text('S&P500'));
     await settle(tester);
     expect(find.text('Evolución'), findsOneWidget, reason: 'las cuentas que no son corrientes tienen gráfica');
-    await tester.scrollUntilVisible(find.text('Seguir por participaciones'), 300, scrollable: find.descendant(of: find.byType(AccountPage), matching: find.byType(Scrollable)).first);
+    await tester.tap(find.byTooltip('Ajustes de la cuenta'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Seguir por participaciones'), 300, scrollable: find.descendant(of: find.byType(AccountSettingsPage), matching: find.byType(Scrollable)).first);
     await tester.ensureVisible(find.text('Seguir por participaciones'));
     await settle(tester);
     await tester.tap(find.text('Seguir por participaciones'));
@@ -518,6 +555,9 @@ void main() {
     await tester.ensureVisible(find.text('Guardar'));
     await settle(tester);
     await tester.tap(find.text('Guardar'));
+    await settle(tester);
+    // De los ajustes, de vuelta a la ficha de la cuenta.
+    await tester.tap(find.byType(BackButton));
     await settle(tester);
     await tester.scrollUntilVisible(find.text('Aportado'), -300, scrollable: find.descendant(of: find.byType(AccountPage), matching: find.byType(Scrollable)).first);
     expect(find.textContaining('10 participaciones ×'), findsOneWidget);

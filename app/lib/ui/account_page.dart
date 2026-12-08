@@ -17,6 +17,7 @@ import '../data/debts.dart';
 import 'fund.dart';
 import 'loan_page.dart';
 import 'txn_pages.dart';
+import 'accrual.dart';
 import 'interest_sheet.dart';
 import 'theme.dart';
 import 'txn_actions.dart';
@@ -43,25 +44,24 @@ class AccountPage extends ConsumerWidget {
     final jar = ref.watch(currentJarProvider);
     final rates = ref.watch(ratesProvider);
     final txns = ref.watch(accountTxnsProvider(accountId)).value ?? const <TxnView>[];
-    final sections = ref.watch(sectionsProvider).value ?? const [];
-    final rule = ref.watch(interestRuleProvider(accountId)).value;
-    final pool = rule == null ? ref.watch(poolingRuleProvider(accountId)).value : null;
     if (b == null || jar == null) return const Scaffold(body: SizedBox.shrink());
     final ac = b.account;
     final repo = ref.read(repositoryProvider);
-    final sectionName = sections.where((x) => x.id == ac.sectionId).firstOrNull?.name;
 
-    Widget field(IconData icon, String label, String value, VoidCallback onTap) => ListTile(
-          minTileHeight: 56,
-          leading: Icon(icon, color: T.textDim),
-          title: Text(label, style: T.tx(13, FontWeight.w500, T.textDim)),
-          subtitle: Text(value.isEmpty ? '—' : value, style: T.tx(15, FontWeight.w600, T.text)),
-          trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
-          onTap: onTap,
-        );
 
     return Scaffold(
-      appBar: AppBar(title: Text(ac.name, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
+      appBar: AppBar(
+        title: Text(ac.name, style: T.tx(20, FontWeight.w800, T.text)),
+        backgroundColor: T.bg,
+        actions: [
+          // Todo lo configurable de la cuenta, fuera de la ficha: así se llega antes a los movimientos.
+          GuideTarget('acc.settings', child: IconButton(
+            tooltip: s.accountSettings,
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => AccountSettingsPage(accountId: accountId))),
+          )),
+        ],
+      ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
         Panel(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
@@ -102,6 +102,8 @@ class AccountPage extends ConsumerWidget {
             ]),
           ]),
         ),
+        // Cuenta remunerada: lo que lleva acumulado para el próximo abono (neto; al tocar, el desglose).
+        if (!simple) AccrualCard(accountId: ac.id),
         // Fondo único: participaciones, precio, aportado y ganancia.
         if (ac.assetId != null) ...[
           const SizedBox(height: 12),
@@ -126,7 +128,65 @@ class AccountPage extends ConsumerWidget {
           const SizedBox(height: 12),
           ContributionsPanel(account: ac),
         ],
-        const SizedBox(height: 12),
+        SectionLabel(s.accountMovements),
+        if (txns.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: Text(s.noAccountMovements, style: T.tx(14, FontWeight.w500, T.textDim))),
+          )
+        else
+          // Agrupados por día, con su fecha («Hoy», «Ayer», «Lun 7 dic»…), como en el calendario.
+          for (final day in _byDay(txns.take(150))) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
+              child: Text(s.dayLabel(parseDateKey(day.first.txn.date), DateTime.now()),
+                  style: T.tx(13, FontWeight.w700, T.textDim)),
+            ),
+            Panel(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              radius: 24,
+              child: Column(children: [for (final v in day) SwipeableTxnTile(v)]),
+            ),
+          ],
+      ]),
+    );
+  }
+}
+
+/// Eliminar una cuenta con doble confirmación; si se borra, cierra la ficha.
+/// Ajustes de una cuenta (desde el engranaje de su ficha): nombre, descripción, icono, tipo, sección, ocultar,
+/// conciliar, remuneración, seguir participaciones… y borrarla.
+class AccountSettingsPage extends ConsumerWidget {
+  final String accountId;
+  const AccountSettingsPage({super.key, required this.accountId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.s;
+    final simple = ref.watch(settingsProvider.select((x) => x.simple));
+    final accounts = ref.watch(accountsProvider).value ?? const <AccountBalance>[];
+    final b = accounts.where((x) => x.account.id == accountId).firstOrNull;
+    final jar = ref.watch(currentJarProvider);
+    final sections = ref.watch(sectionsProvider).value ?? const [];
+    final rule = ref.watch(interestRuleProvider(accountId)).value;
+    final pool = rule == null ? ref.watch(poolingRuleProvider(accountId)).value : null;
+    if (b == null || jar == null) return const Scaffold(body: SizedBox.shrink());
+    final ac = b.account;
+    final repo = ref.read(repositoryProvider);
+    final sectionName = sections.where((x) => x.id == ac.sectionId).firstOrNull?.name;
+
+    Widget field(IconData icon, String label, String value, VoidCallback onTap) => ListTile(
+          minTileHeight: 56,
+          leading: Icon(icon, color: T.textDim),
+          title: Text(label, style: T.tx(13, FontWeight.w500, T.textDim)),
+          subtitle: Text(value.isEmpty ? '—' : value, style: T.tx(15, FontWeight.w600, T.text)),
+          trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
+          onTap: onTap,
+        );
+
+    return Scaffold(
+      appBar: AppBar(title: Text(s.accountSettings, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
         Panel(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(children: [
@@ -247,31 +307,13 @@ class AccountPage extends ConsumerWidget {
                   }
                 },
               ),
-            if (rule != null)
-              ListTile(
-                contentPadding: const EdgeInsets.only(left: 72, right: 16),
-                title: Text(s.edit, style: T.tx(14, FontWeight.w700, context.accent.color)),
-                onTap: () => showInterestSheet(context, ref, ac, rule),
-              ),
           ]),
         ),
-        SectionLabel(s.accountMovements),
-        if (txns.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: Text(s.noAccountMovements, style: T.tx(14, FontWeight.w500, T.textDim))),
-          )
-        else
-          Panel(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            radius: 24,
-            child: Column(children: [for (final v in txns.take(150)) SwipeableTxnTile(v)]),
-          ),
         const SizedBox(height: 20),
         Center(
           child: TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: T.expense),
-            onPressed: () => deleteAccountConfirmed(context, ref, ac.id, ac.name),
+            onPressed: () => deleteAccountConfirmed(context, ref, ac.id, ac.name, pops: 2),
             icon: const Icon(Icons.delete_outline_rounded),
             label: Text(s.deleteAccount, style: T.tx(15, FontWeight.w700)),
           ),
@@ -281,8 +323,8 @@ class AccountPage extends ConsumerWidget {
   }
 }
 
-/// Eliminar una cuenta con doble confirmación; si se borra, cierra la ficha.
-Future<void> deleteAccountConfirmed(BuildContext context, WidgetRef ref, String accountId, String name) async {
+/// [pops]: pantallas que se cierran después (desde los ajustes de la cuenta, también su ficha).
+Future<void> deleteAccountConfirmed(BuildContext context, WidgetRef ref, String accountId, String name, {int pops = 1}) async {
   final s = context.s;
   final repo = ref.read(repositoryProvider);
   final n = await repo.accountTxnCount(accountId);
@@ -297,7 +339,10 @@ Future<void> deleteAccountConfirmed(BuildContext context, WidgetRef ref, String 
   await repo.deleteAccount(accountId);
   if (!context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
-  Navigator.of(context).maybePop();
+  final nav = Navigator.of(context);
+  for (var i = 0; i < pops; i++) {
+    nav.maybePop();
+  }
   messenger.showSnackBar(notice(s.accountDeleted, kind: NoticeKind.success));
 }
 
@@ -555,4 +600,17 @@ class _AccountChartState extends ConsumerState<AccountChart> {
       ]),
     );
   }
+}
+
+/// Movimientos agrupados por fecha, en el mismo orden en que llegan.
+List<List<TxnView>> _byDay(Iterable<TxnView> txns) {
+  final out = <List<TxnView>>[];
+  for (final v in txns) {
+    if (out.isEmpty || out.last.first.txn.date != v.txn.date) {
+      out.add([v]);
+    } else {
+      out.last.add(v);
+    }
+  }
+  return out;
 }

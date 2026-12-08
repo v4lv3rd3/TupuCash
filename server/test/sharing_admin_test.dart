@@ -346,6 +346,39 @@ void main() {
     expect((s, b['freedBytes']), (200, 0));
   });
 
+  test('panel: borrar dispositivos con la sesión cerrada (no los conectados) y el acento de cada administrador', () async {
+    final ana = await setupAna();
+    await anon.login('ana', 'contraseña1');
+    final p = P(admin.handler);
+    await p.call('POST', '/admin/api/login', {'username': 'ana', 'password': 'contraseña1'});
+    final user = store.userByName('ana')!;
+    final devs = store.devicesOf(user.id);
+    expect(devs, hasLength(2));
+    // Conectado: no se borra.
+    var (s, b) = await p.call('DELETE', '/admin/api/devices/${devs.first.id}/record');
+    expect(s, 409);
+    await p.call('DELETE', '/admin/api/devices/${devs.first.id}');
+    (s, b) = await p.call('DELETE', '/admin/api/devices/${devs.first.id}/record');
+    expect(s, 200);
+    expect(store.devicesOf(user.id), hasLength(1));
+    // Todos los cerrados de una vez.
+    await p.call('DELETE', '/admin/api/devices/${store.devicesOf(user.id).single.id}');
+    (s, b) = await p.call('DELETE', '/admin/api/users/${user.id}/revoked-devices');
+    expect((s, b['deleted']), (200, 1));
+    expect(store.devicesOf(user.id), isEmpty);
+    (s, _) = await ana.call('GET', '/api/me');
+    expect(s, 401);
+    // Acento: verde por defecto, se guarda por administrador.
+    (s, b) = await p.call('GET', '/admin/api/session');
+    expect(b['accent'], 'green');
+    (s, b) = await p.call('PUT', '/admin/api/me/accent', {'accent': 'violet'});
+    expect(s, 200);
+    (s, b) = await p.call('GET', '/admin/api/session');
+    expect(b['accent'], 'violet');
+    (s, _) = await p.call('PUT', '/admin/api/me/accent', {'accent': '<script>'});
+    expect(s, 400);
+  });
+
   test('quién entra al panel por IP', () {
     final priv = IpAllow.parse('private');
     expect(priv.allows(InternetAddress('192.168.1.20')), isTrue);

@@ -27,6 +27,8 @@ Future<void> showInterestSheet(BuildContext context, WidgetRef ref, Account acco
   // Remuneración compartida: con qué otras cuentas se junta el saldo y en cuál se ingresa el interés.
   final repo = ref.read(repositoryProvider);
   final candidates = await repo.poolCandidates(account);
+  final blocked = await repo.poolBlocked(account);
+  final blockedNames = blocked.map((a) => '«${a.name}»').join(', ');
   final pooled = {...?current?.pooled}..retainWhere((id) => candidates.any((a) => a.id == id));
   var recipient = account.id;
   if (!context.mounted) return;
@@ -139,7 +141,11 @@ Future<void> showInterestSheet(BuildContext context, WidgetRef ref, Account acco
                       Text(s.sharedRemuneration, style: T.tx(13, FontWeight.w600, T.textDim)),
                       const SizedBox(height: 2),
                       Text(
-                        candidates.isEmpty ? s.sharedRemunerationNone : s.sharedRemunerationSub,
+                        candidates.isEmpty
+                            ? (blocked.isEmpty
+                                  ? s.sharedRemunerationNone(account.currency)
+                                  : s.sharedRemunerationBlocked(account.currency, blockedNames))
+                            : '${s.sharedRemunerationSub}${blocked.isEmpty ? '' : ' ${s.sharedRemunerationSomeBlocked(blockedNames)}'}',
                         style: T.tx(12, FontWeight.w500, T.textDim),
                       ),
                       if (candidates.isNotEmpty) ...[

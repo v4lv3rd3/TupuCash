@@ -13,6 +13,7 @@ import 'debts.dart';
 import 'jar_picker.dart';
 import 'sync_refresh.dart';
 import 'theme.dart';
+import 'accrual.dart';
 import 'widgets.dart';
 import 'guide.dart';
 
@@ -197,6 +198,7 @@ class BalancePage extends ConsumerWidget {
               ]),
             ),
           ],
+        if (!ref.watch(settingsProvider.select((x) => x.simple))) const RemunerationSection(),
         if (!ref.watch(settingsProvider.select((x) => x.simple))) const DebtsCard(),
         const SizedBox(height: 16),
         GuideTarget('bal.newAccount', child: OutlinedButton.icon(

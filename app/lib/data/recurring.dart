@@ -268,6 +268,77 @@ class Recurring {
     });
   }
 
+  /// Lo que lleva acumulado cada cuenta remunerada de [jarId] desde el último abono (como «Interés en 24 días» de
+  /// los bancos), con el mismo cálculo que el abono: saldo medio (o del día) del periodo, también de las cuentas con
+  /// las que comparte la remuneración, con su límite, y la parte proporcional de los días que van. También la
+  /// estimación del abono completo con el saldo de hoy.
+  Future<List<InterestAccrual>> accruals(String jarId, {String? today}) async {
+    final now = today ?? dateKey(DateTime.now());
+    final rules = await (db.select(db.interestRules)
+          ..where((r) => r.deletedAt.isNull() & r.jarId.equals(jarId))
+          ..orderBy([(r) => OrderingTerm.asc(r.validFrom)]))
+        .get();
+    final byAccount = <String, InterestRule>{};
+    for (final r in rules) {
+      byAccount[r.accountId] = r;
+    }
+    final out = <InterestAccrual>[];
+    for (final r in byAccount.values) {
+      final acc = await (db.select(db.accounts)..where((a) => a.id.equals(r.accountId) & a.deletedAt.isNull())).getSingleOrNull();
+      if (acc == null) continue;
+      final from = r.lastPaid ?? r.validFrom;
+      final next = payDates(frequency: r.frequency, payDay: r.payDay, after: from, until: dateKey(addDays(parseDateKey(from), 400)))
+          .firstOrNull;
+      if (next == null) continue;
+      final until = now.compareTo(next) < 0 ? now : next;
+      final periodDays = parseDateKey(next).difference(parseDateKey(from)).inDays;
+      final elapsed = parseDateKey(until).difference(parseDateKey(from)).inDays.clamp(0, periodDays);
+      final pooled = <Account>[];
+      for (final id in r.pooled) {
+        final o = await (db.select(db.accounts)
+              ..where((a) => a.id.equals(id) & a.deletedAt.isNull() & a.jarId.equals(acc.jarId) & a.currency.equals(acc.currency)))
+            .getSingleOrNull();
+        if (o != null) pooled.add(o);
+      }
+      // Saldos diarios del periodo hasta hoy (o, si aún no ha empezado, el de hoy para la estimación).
+      Future<List<int>> balances(String to) async {
+        final daily = await _dailyBalances(acc, from, to, includePendingYields: r.compound);
+        for (final o in pooled) {
+          final more = await _dailyBalances(o, from, to, includePendingYields: r.compound);
+          for (var i = 0; i < daily.length && i < more.length; i++) {
+            daily[i] += more[i];
+          }
+        }
+        return daily;
+      }
+
+      final daily = elapsed > 0 ? await balances(until) : const <int>[];
+      final todayBal = (await balances(dateKey(addDays(parseDateKey(from), 1)).compareTo(now) > 0 ? dateKey(addDays(parseDateKey(from), 1)) : now)).lastOrNull ?? 0;
+      int capped(int x) => r.capMinor == null ? x : math.min(x, r.capMinor!);
+      final base = daily.isEmpty ? 0 : capped(r.basis == 'end' ? daily.last : (daily.reduce((a, b) => a + b) / daily.length).round());
+      final rate = periodRate(r);
+      final wh = (double.tryParse(r.withholdingPct.replaceAll(',', '.')) ?? 0) / 100;
+      final gross = base <= 0 || periodDays <= 0 ? 0.0 : base * rate * elapsed / periodDays;
+      final fullGross = capped(todayBal) <= 0 ? 0.0 : capped(todayBal) * rate;
+      out.add(InterestAccrual(
+        account: acc,
+        rule: r,
+        pooled: pooled,
+        from: from,
+        nextPay: next,
+        daysToPay: parseDateKey(next).difference(parseDateKey(now)).inDays.clamp(0, 400),
+        elapsedDays: elapsed,
+        periodDays: periodDays,
+        baseMinor: base,
+        withholdingPct: wh * 100,
+        grossMinor: gross.round(),
+        netMinor: (gross * (1 - wh)).round(),
+        projectedNetMinor: (fullGross * (1 - wh)).round(),
+      ));
+    }
+    return out;
+  }
+
   /// Categoría de ingreso para intereses: «Intereses › Cuentas remuneradas» o «Intereses», o la crea.
   Future<String> _defaultInterestCategory(String jarId) async {
     final cats = await (db.select(db.categories)
@@ -287,4 +358,39 @@ class Recurring {
         mode: InsertMode.insertOrReplace);
     return id;
   }
+}
+
+/// Interés acumulado de una cuenta remunerada desde su último abono ([Recurring.accruals]).
+class InterestAccrual {
+  final Account account;
+  final InterestRule rule;
+
+  /// Las otras cuentas con las que comparte la remuneración (cuentan sus saldos).
+  final List<Account> pooled;
+  final String from, nextPay;
+  final int daysToPay, elapsedDays, periodDays;
+
+  /// Saldo sobre el que se calcula (medio o del día, con el límite) y lo acumulado: bruto, retención y neto.
+  final int baseMinor, grossMinor, netMinor;
+  final double withholdingPct;
+
+  /// Lo que se cobraría neto en el próximo abono si el saldo siguiera como hoy.
+  final int projectedNetMinor;
+  const InterestAccrual({
+    required this.account,
+    required this.rule,
+    required this.pooled,
+    required this.from,
+    required this.nextPay,
+    required this.daysToPay,
+    required this.elapsedDays,
+    required this.periodDays,
+    required this.baseMinor,
+    required this.grossMinor,
+    required this.netMinor,
+    required this.withholdingPct,
+    required this.projectedNetMinor,
+  });
+  int get withholdingMinor => grossMinor - netMinor;
+  String get currency => account.currency;
 }

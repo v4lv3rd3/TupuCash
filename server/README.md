@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.7**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.9**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base).
 
@@ -15,8 +15,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.7-linux-x64.tar.gz
-   cd tupucash-server-0.9.7-linux-x64
+   tar xzf tupucash-server-0.9.9-linux-x64.tar.gz
+   cd tupucash-server-0.9.9-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -94,15 +94,15 @@ solo los **administradores**, con su usuario y contraseña. Tiene el mismo aspec
 - **Resumen**: versión, tiempo encendido, espacio libre, tamaño de la base, usuarios, dispositivos, huchas, última copia
   y errores nuevos de las apps.
 - **Usuarios**: crear, renombrar, cambiar la contraseña, dar o quitar administrador, desactivar, borrar (sus huchas
-  compartidas pasan a otro miembro; las que solo son suyas se borran, avisando antes) y cerrar sesión en sus
-  dispositivos.
+  compartidas pasan a otro miembro; las que solo son suyas se borran, avisando antes), cerrar sesión en sus
+  dispositivos y quitar de la lista los que ya tienen la sesión cerrada.
 - **Huchas**: todas, con sus miembros y roles; añadir o quitar miembros, cambiar roles, pasar la propiedad y borrar.
 - **Invitaciones**: códigos de alta (con o sin hucha) y para entrar en una hucha; anularlos.
 - **Copias**: hacer una ahora, descargar, subir y **recuperar en caliente** (sin parar el servidor); cuántas se
   guardan y a qué hora; y **compactar la base de datos**.
 - **Errores de las apps**: lo que envían las apps cuando algo falla (anónimo), por dispositivo.
-- **Configuración**: registro abierto, nivel de registro, copias (cuántas y a qué hora), caducidad de las invitaciones y
-  buscar versiones nuevas.
+- **Configuración**: registro abierto, nivel de registro, copias (cuántas y a qué hora), caducidad de las invitaciones,
+  buscar versiones nuevas y el color del panel (de cada administrador).
   Las variables de entorno son solo el valor inicial: lo que cambies en el panel manda (y se guarda en la base).
 - **Registro**: quién hizo qué y cuándo en el panel.
 

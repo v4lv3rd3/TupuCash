@@ -155,7 +155,13 @@ class S {
   String get sharedRemunerationSub => _(
       'Cuentas de la app que en el banco son una sola: el interés se calcula sobre la suma de sus saldos.',
       'Accounts in the app that are one account at the bank: interest is calculated on the sum of their balances.');
-  String get sharedRemunerationNone => _('No hay otras cuentas de esta moneda para juntar.', 'No other accounts in this currency to combine.');
+  String sharedRemunerationNone(String cur) =>
+      _('No hay otras cuentas en $cur para juntar.', 'No other $cur accounts to combine.');
+  String sharedRemunerationBlocked(String cur, String names) => _(
+      'No hay otras cuentas en $cur sin remuneración propia. $names ya la tienen: quítasela para juntarlas aquí.',
+      'No other $cur accounts without their own interest. $names already have it: turn it off to combine them here.');
+  String sharedRemunerationSomeBlocked(String names) =>
+      _('$names no salen: ya tienen su propia remuneración.', '$names are not listed: they already have their own interest.');
   String get interestGoesTo => _('El interés se ingresa en', 'Interest is paid into');
   String remuneratedVia(String account) => _('Cobra intereses a través de «$account»', 'Earns interest through “$account”');
   String remunerationShared(int n) => n == 1 ? _('compartida con 1 cuenta', 'shared with 1 account') : _('compartida con $n cuentas', 'shared with $n accounts');
@@ -992,6 +998,21 @@ class S {
   String get compound => _('Interés compuesto', 'Compound interest');
   String get compoundHint => _('El interés cobrado también genera interés.', 'Interest earned also earns interest.');
   String get basis => _('Se calcula sobre', 'Calculated on');
+  String get accountSettings => _('Ajustes de la cuenta', 'Account settings');
+  String get accruedInterest => _('Interés acumulado', 'Accrued interest');
+  String get nextInterest => _('Próximo interés', 'Next interest');
+  String get remunerationSection => _('Remuneración', 'Interest');
+  String payIn(int days) => days <= 0 ? _('se abona hoy', 'paid today') : days == 1 ? _('se abona mañana', 'paid tomorrow') : _('se abona en $days días', 'paid in $days days');
+  String get accrualNet => _('Neto (lo que te llega)', 'Net (what you get)');
+  String get accrualGross => _('Bruto', 'Gross');
+  String accrualWithholding(String pct) => _('Retención ($pct %)', 'Withholding ($pct %)');
+  String get accrualBase => _('Saldo sobre el que se calcula', 'Balance it is calculated on');
+  String accrualProgress(int e, int p) => _('$e de $p días del periodo', '$e of $p days of the period');
+  String get accrualProjected => _('Estimación del abono completo (neto)', 'Estimated full payment (net)');
+  String get accrualNextPay => _('Próximo abono', 'Next payment');
+  String accrualWith(String names) => _('Junto con $names', 'Together with $names');
+  String accrualVia(String account) => _('Se ingresa en «$account»', 'Paid into “$account”');
+  String get accrualHint => _('Toca para ver el bruto y la retención', 'Tap to see gross and withholding');
   String get basisAverage => _('Saldo medio del periodo', 'Average balance');
   String get basisEnd => _('Saldo del día de pago', 'Balance on pay day');
   String get withholding => _('Retención', 'Withholding');

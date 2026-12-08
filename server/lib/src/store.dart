@@ -43,7 +43,7 @@ class Store {
   factory Store.open(String path) => Store(sqlite3.open(path));
   factory Store.memory() => Store(sqlite3.openInMemory());
 
-  static const schemaVersion = 3;
+  static const schemaVersion = 4;
 
   void _migrate() {
     final v = db.select('PRAGMA user_version').first.values.first as int;
@@ -103,6 +103,11 @@ class Store {
         ALTER TABLE client_logs ADD COLUMN seen_at INTEGER;
       ''');
       db.execute('PRAGMA user_version = 3');
+    }
+    if (v < 4) {
+      // Preferencias de cada administrador en el panel (color de acento).
+      db.execute("CREATE TABLE admin_prefs (user_id TEXT PRIMARY KEY, accent TEXT NOT NULL DEFAULT 'green')");
+      db.execute('PRAGMA user_version = 4');
     }
     // «Época» de los datos: cambia al recuperar una copia, para que los dispositivos lo noten y vuelvan a subir lo suyo.
     db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', ?)", [newId()]);
@@ -264,6 +269,34 @@ class Store {
   }
 
   void touchDevice(String id) => db.execute('UPDATE devices SET last_seen_at = ? WHERE id = ?', [_now(), id]);
+
+  /// Borra del todo un dispositivo con la sesión ya cerrada (y sus registros de errores). Devuelve si lo había.
+  bool deleteRevokedDevice(String id) {
+    final ok = db.select('SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NOT NULL', [id]).isNotEmpty;
+    if (ok) {
+      transaction(() {
+        db.execute('DELETE FROM client_logs WHERE device_id = ?', [id]);
+        db.execute('DELETE FROM devices WHERE id = ?', [id]);
+      });
+    }
+    return ok;
+  }
+
+  /// Borra todos los dispositivos con la sesión cerrada de [userId]. Devuelve cuántos.
+  int deleteRevokedDevicesOf(String userId) {
+    final ids = [for (final r in db.select('SELECT id FROM devices WHERE user_id = ? AND revoked_at IS NOT NULL', [userId])) r['id'] as String];
+    for (final id in ids) {
+      deleteRevokedDevice(id);
+    }
+    return ids.length;
+  }
+
+  String adminAccent(String userId) =>
+      (db.select('SELECT accent FROM admin_prefs WHERE user_id = ?', [userId]).firstOrNull?['accent'] as String?) ?? 'green';
+
+  void setAdminAccent(String userId, String accent) => db.execute(
+      'INSERT INTO admin_prefs (user_id, accent) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET accent = excluded.accent',
+      [userId, accent]);
 
   void revokeDevice(String id) => db.execute('UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [_now(), id]);
 
@@ -604,7 +637,7 @@ class Store {
   // ───────────── Recuperar una copia en caliente ─────────────
 
   /// Tablas que no vuelven atrás al recuperar una copia: la configuración, las sesiones del panel y su registro.
-  static const _keepOnRestore = {'settings', 'admin_sessions', 'admin_audit'};
+  static const _keepOnRestore = {'settings', 'admin_sessions', 'admin_audit', 'admin_prefs'};
 
   /// Pone el contenido de la copia [path] (ya comprobada y al día con el esquema) en la base abierta, en una sola
   /// transacción. Conserva el identificador del servidor y lo de [_keepOnRestore]; época nueva.

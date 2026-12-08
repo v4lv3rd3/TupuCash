@@ -8,6 +8,7 @@ import '../data/debts.dart';
 import '../data/txn_extras.dart';
 import '../data/investments.dart';
 import '../data/price_source.dart';
+import '../data/recurring.dart' show InterestAccrual;
 import '../data/repository.dart';
 import '../data/updates.dart';
 import 'sharing.dart' show jarAccessProvider;
@@ -329,6 +330,16 @@ final schedulesProvider =
 
 final interestRuleProvider =
     StreamProvider.family<InterestRule?, String>((ref, accountId) => ref.watch(repositoryProvider).watchInterestRule(accountId));
+
+/// Interés acumulado de cada cuenta remunerada de la hucha (se recalcula al cambiar saldos o reglas).
+final accrualsProvider = FutureProvider<List<InterestAccrual>>((ref) async {
+  ref.watch(accountsProvider);
+  ref.watch(jarInterestRulesProvider);
+  return ref.watch(repositoryProvider).recurring.accruals(ref.watch(currentJarIdProvider));
+});
+
+final jarInterestRulesProvider =
+    StreamProvider<List<InterestRule>>((ref) => ref.watch(repositoryProvider).watchInterestRules(ref.watch(currentJarIdProvider)));
 
 /// Si la cuenta cobra sus intereses a través de otra (remuneración compartida).
 final poolingRuleProvider = StreamProvider.family<({InterestRule rule, Account recipient})?, String>(

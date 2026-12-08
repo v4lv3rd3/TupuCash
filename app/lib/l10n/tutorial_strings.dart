@@ -386,8 +386,9 @@ class TutS {
 
   String get aTab => _('Toca Saldo.', 'Tap Balance.');
   String get aAccount => _('Abre una cuenta.', 'Open an account.');
-  String get aReconcile => _('Activa «Conciliar con el banco» y marca cada movimiento que veas en el extracto. Arriba verás el saldo conciliado.',
-      'Turn on “Reconcile with the bank” and tick each transaction you see on the statement. The reconciled balance shows at the top.');
+  String get aSettings => _('Toca el engranaje: ahí están los ajustes de la cuenta.', 'Tap the gear: the account settings are there.');
+  String get aReconcile => _('Activa «Conciliar con el banco». Después, en la ficha de la cuenta, marca cada movimiento que veas en el extracto y arriba verás el saldo conciliado.',
+      'Turn on “Reconcile with the bank”. Then, on the account page, tick each transaction you see on the statement and the reconciled balance shows at the top.');
 
   String get vTab => _('Toca Saldo.', 'Tap Balance.');
   String get vNew => _('Toca «Nueva cuenta».', 'Tap “New account”.');

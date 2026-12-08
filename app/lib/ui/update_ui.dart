@@ -241,3 +241,14 @@ class _UpdatesPanelState extends ConsumerState<UpdatesPanel> {
     );
   }
 }
+
+/// Actualizaciones de la app (desde Más): buscar versión nueva, cada cuánto e instalarla.
+class UpdatesPage extends StatelessWidget {
+  const UpdatesPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(context.s.updates, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
+        body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: const [UpdatesPanel()]),
+      );
+}

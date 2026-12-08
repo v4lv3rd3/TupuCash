@@ -1034,6 +1034,10 @@ class Repository {
         .write(InterestRulesCompanion(deletedAt: Value(now), updatedAt: Value(now)));
   }
 
+  /// Todas las reglas de remuneración de la hucha (para recalcular lo acumulado cuando cambian).
+  Stream<List<InterestRule>> watchInterestRules(String jarId) =>
+      (db.select(db.interestRules)..where((r) => r.jarId.equals(jarId) & r.deletedAt.isNull())).watch();
+
   /// Regla vigente (la más reciente) de cada cuenta remunerada.
   static Map<String, InterestRule> currentRules(Iterable<InterestRule> rules) {
     final out = <String, InterestRule>{};
@@ -1072,6 +1076,19 @@ class Repository {
           ..orderBy([(a) => OrderingTerm.asc(a.sortOrder)]))
         .get();
     return [for (final a in accs) if (!busy.contains(a.id) && a.assetId == null) a];
+  }
+
+  /// Cuentas que se podrían juntar con [account] pero no salen porque ya cobran por su cuenta o a través de otra:
+  /// para explicarlo en la ficha de la remuneración.
+  Future<List<Account>> poolBlocked(Account account) async {
+    final ok = {for (final a in await poolCandidates(account)) a.id};
+    final accs = await (db.select(db.accounts)
+          ..where((a) =>
+              a.jarId.equals(account.jarId) & a.deletedAt.isNull() & a.currency.equals(account.currency) &
+              a.group.equals('available') & a.subtype.equals('normal') & a.id.isNotValue(account.id))
+          ..orderBy([(a) => OrderingTerm.asc(a.sortOrder)]))
+        .get();
+    return [for (final a in accs) if (!ok.contains(a.id) && a.assetId == null) a];
   }
 
   /// Saca [accountId] de la remuneración compartida en la que esté (vuelve a ser una cuenta sin remunerar).

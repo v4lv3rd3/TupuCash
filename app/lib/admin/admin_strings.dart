@@ -229,6 +229,21 @@ class AdminS {
   String get updateCheck => _('Buscar versiones nuevas', 'Check for new versions');
   String get updateCheckSub => _('Una vez al día, en la lista pública de versiones de GitHub. No envía nada tuyo.',
       'Once a day, on the public list of versions on GitHub. Nothing of yours is sent.');
+  String get panelAccent => _('Color del panel', 'Panel colour');
+  String get panelAccentSub => _('Se guarda con tu cuenta: sale igual en todos tus navegadores.', 'Saved with your account: the same in all your browsers.');
+  String accentName(String k) => switch (k) {
+        'green' => _('Verde', 'Green'),
+        'blue' => _('Azul', 'Blue'),
+        'violet' => _('Violeta', 'Violet'),
+        'pink' => _('Rosa', 'Pink'),
+        'amber' => _('Ámbar', 'Amber'),
+        'coral' => _('Coral', 'Coral'),
+        'white' => _('Blanco', 'White'),
+        _ => k,
+      };
+  String get deleteDevice => _('Eliminar', 'Delete');
+  String get deleteRevokedDevices => _('Eliminar las sesiones cerradas', 'Delete signed-out devices');
+  String deletedDevices(int n) => n == 1 ? _('1 dispositivo eliminado', '1 device deleted') : _('$n dispositivos eliminados', '$n devices deleted');
   String get compact => _('Compactar la base de datos', 'Compact the database');
   String compactSub(String x) => _('Recupera el espacio que queda libre al borrar ($x ahora)', 'Frees the space left after deleting ($x now)');
   String compacted(String x) => _('Base compactada: $x recuperados', 'Database compacted: $x freed');
@@ -258,6 +273,7 @@ class AdminS {
         'logs.delete' => _('Borra errores', 'Deletes errors'),
         'settings' => _('Cambia la configuración', 'Changes settings'),
         'server.update' => _('Actualiza el servidor', 'Updates the server'),
+        'device.delete' => _('Elimina un dispositivo', 'Deletes a device'),
         'db.compact' => _('Compacta la base', 'Compacts the database'),
         _ => a,
       };

@@ -7,6 +7,9 @@ import 'client.dart';
 import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart';
 import 'pages.dart';
 
+/// Color de acento del panel (se guarda en el servidor, por administrador).
+final adminAccent = ValueNotifier<String>('green');
+
 /// Panel de administración del servidor (Flutter web), con el mismo aspecto que la app.
 class AdminApp extends StatefulWidget {
   final AdminClient client;
@@ -50,6 +53,7 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
     try {
       final r = await widget.client.get('session');
       user = (r['user'] as Map).cast<String, dynamic>();
+      adminAccent.value = r['accent'] as String? ?? 'green';
     } catch (_) {
       user = null;
     }
@@ -58,9 +62,11 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(valueListenable: adminAccent, builder: (context, accent, _) => _build(accent));
+
+  Widget _build(String accent) {
     T.light = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.light;
-    final theme = buildTheme(Accent.byKey('green'));
+    final theme = buildTheme(Accent.byKey(accent));
     return MaterialApp(
       title: 'TupuCash · Admin',
       debugShowCheckedModeBanner: false,

@@ -171,7 +171,8 @@ GuidedTour reconcileTour(BuildContext context, {required bool simple}) {
   return GuidedTour('reconcile', [
     _start('${t.gReconcile}. ${t.practiceNote}'),
     _tab(1, t.aTab, waitFor: 'bal.account0'),
-    GuideStep('bal.account0', t.aAccount, tap: true, waitFor: 'acc.reconcile'),
+    GuideStep('bal.account0', t.aAccount, tap: true, waitFor: 'acc.settings'),
+    GuideStep('acc.settings', t.aSettings, tap: true, waitFor: 'acc.reconcile'),
     GuideStep('acc.reconcile', t.aReconcile),
     _end(t),
   ]);

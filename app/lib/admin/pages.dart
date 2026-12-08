@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'admin_strings.dart';
+import 'app.dart' show adminAccent;
 import 'client.dart';
 import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart';
 
@@ -534,9 +535,18 @@ class UpdateCard extends StatefulWidget {
   State<UpdateCard> createState() => _UpdateCardState();
 }
 
-class _UpdateCardState extends State<UpdateCard> {
+class _UpdateCardState extends State<UpdateCard> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? u;
   bool busy = false;
+
+  /// Destello al terminar de buscar sin novedades: la tarjeta se tiñe del acento y vuelve rápido a su color.
+  late final _flash = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+
+  @override
+  void dispose() {
+    _flash.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -549,6 +559,7 @@ class _UpdateCardState extends State<UpdateCard> {
     try {
       final r = check ? await widget.client.post('update/check') : await widget.client.get('update');
       if (mounted) setState(() => u = r);
+      if (check && mounted && r['available'] != true) _flash.forward(from: 0);
     } catch (_) {
       // Servidor de antes de 0.9.7 o sin conexión: la tarjeta no se enseña.
     } finally {
@@ -611,7 +622,7 @@ class _UpdateCardState extends State<UpdateCard> {
       if (available && x['selfUpdate'] != true) x['docker'] == true ? s.updateDocker : s.updateManual,
       if (failed != null) s.updateFailed(failed),
     ];
-    return Panel(
+    final card = Panel(
       padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
       radius: 22,
       child: Column(
@@ -670,6 +681,30 @@ class _UpdateCardState extends State<UpdateCard> {
           ),
         ],
       ),
+    );
+    return Stack(
+      children: [
+        card,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _flash,
+              builder: (context, _) {
+                // Sube enseguida y se apaga despacio (como al pulsar la tarjeta).
+                final v = _flash.value, a = v < 0.15 ? v / 0.15 : 1 - Curves.easeOut.transform((v - 0.15) / 0.85);
+                return a <= 0 || !_flash.isAnimating
+                    ? const SizedBox.shrink()
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.accent.color.withValues(alpha: 0.30 * a),
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                      );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1020,8 +1055,18 @@ class _UserDialogState extends State<UserDialog> {
                 child: LayoutBuilder(
                   builder: (context, c) {
                     final revoked = dv['revoked'] == true;
+                    // Con la sesión cerrada, se puede quitar de la lista (p. ej. el mismo móvil que volvió a entrar).
                     final button = revoked
-                        ? null
+                        ? TextButton(
+                            style: TextButton.styleFrom(foregroundColor: T.expense),
+                            onPressed: () async {
+                              final r = await run(context, () => widget.client.delete('devices/${dv['id']}/record'));
+                              if (r != null && mounted) {
+                                setState(() => (u['devices'] as List).removeWhere((x) => (x as Map)['id'] == dv['id']));
+                              }
+                            },
+                            child: Text(s.deleteDevice),
+                          )
                         : TextButton(
                             onPressed: () async {
                               final r = await run(
@@ -1045,7 +1090,7 @@ class _UserDialogState extends State<UserDialog> {
                           revoked ? s.revoked : s.lastSeen(s.when(dv['lastSeenAt'] as int?)),
                           style: T.tx(12, FontWeight.w500, T.textDim),
                         ),
-                        if (narrow && button != null) button,
+                        if (narrow) button,
                       ],
                     );
                     return Row(
@@ -1060,12 +1105,20 @@ class _UserDialogState extends State<UserDialog> {
                         ),
                         const SizedBox(width: 14),
                         Expanded(child: info),
-                        if (!narrow && button != null) button,
+                        if (!narrow) button,
                       ],
                     );
                   },
                 ),
               ),
+            if (devices.where((d) => d['revoked'] == true).length >= 2)
+              action(Icons.delete_sweep_rounded, s.deleteRevokedDevices, () async {
+                final r = await run(context, () => widget.client.delete('users/$id/revoked-devices'));
+                if (r == null || !context.mounted) return;
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(notice(s.deletedDevices(r['deleted'] as int), kind: NoticeKind.success));
+                setState(() => (u['devices'] as List).removeWhere((x) => (x as Map)['revoked'] == true));
+              }, danger: true),
             if (!isMe) ...[
               const SizedBox(height: 8),
               action(Icons.delete_outline_rounded, s.deleteUser, _delete, danger: true),
@@ -1894,6 +1947,40 @@ class _SettingsPageState extends State<SettingsPage> {
                 number('backup_keep', s.backupKeep, 1, 365),
                 number('backup_hour', s.backupHour, 0, 23),
                 number('invite_days', s.inviteDays, 1, 90),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Color del panel: se guarda con la cuenta de este administrador.
+          Panel(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.panelAccent, style: T.tx(15, FontWeight.w600, T.text)),
+                Text(s.panelAccentSub, style: T.tx(12.5, FontWeight.w500, T.textDim)),
+                const SizedBox(height: 12),
+                ValueListenableBuilder<String>(
+                  valueListenable: adminAccent,
+                  builder: (context, current, _) => Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final ac in Accent.all.where((a) => a.key != 'system'))
+                        ChoiceChip(
+                          avatar: CircleAvatar(backgroundColor: ac.color, radius: 8),
+                          label: Text(s.accentName(ac.key)),
+                          selected: current == ac.key,
+                          onSelected: (_) async {
+                            final before = adminAccent.value;
+                            adminAccent.value = ac.key;
+                            final r = await run(context, () => widget.client.put('me/accent', {'accent': ac.key}));
+                            if (r == null) adminAccent.value = before;
+                          },
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),

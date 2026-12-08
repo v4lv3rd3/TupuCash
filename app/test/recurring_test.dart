@@ -136,6 +136,9 @@ void main() {
       expect((await repo.watchPoolingRule(fijos.id).first)?.recipient.id, casa.id);
       expect(await repo.watchPoolingRule(otra.id).first, isNull);
       expect((await repo.poolCandidates(otra)).map((a) => a.name), isNot(contains('Fijos')));
+      // Y se explica por qué no salen (ya cobran: por su cuenta o a través de otra).
+      expect((await repo.poolBlocked(otra)).map((a) => a.name).toSet(), {'Casa', 'Fijos', 'Variables'});
+      expect(await repo.poolBlocked(casa), isEmpty);
       expect((await repo.poolCandidates(casa)).map((a) => a.name), containsAll(['Fijos', 'Variables', 'Otra']));
       // Sacar una del grupo.
       await repo.unpool(fijos.id);
@@ -169,6 +172,23 @@ void main() {
       // 10.000 × 2 % / 12 = 16,67 bruto → 13,50 neto
       expect(line.amountMinor, 1350);
       expect(line.memo, contains('gross=1667'));
+    });
+
+    test('interés acumulado hasta hoy: neto, bruto y retención, y estimación del abono', () async {
+      final a = await wallet(1000000, date: '2026-10-01'); // 10.000 €
+      await rule(a, rate: '2', type: 'apy', freq: 'monthly', day: 1, compound: false, basis: 'average', wh: '19', lastPaid: '2026-11-01');
+      final acc = (await Recurring(db).accruals(jar, today: '2026-11-16')).single;
+      expect((acc.nextPay, acc.daysToPay, acc.elapsedDays, acc.periodDays), ('2026-12-01', 15, 15, 30));
+      expect(acc.baseMinor, 1000000);
+      // Mes completo: 10.000 × 2 % / 12 = 16,67 bruto; a mitad de mes, la mitad.
+      expect(acc.grossMinor, 833);
+      expect(acc.netMinor, 675);
+      expect(acc.withholdingMinor, 158);
+      expect(acc.projectedNetMinor, 1350);
+      // El día de pago, el abono sale por el cálculo normal y lo acumulado vuelve a empezar.
+      await Recurring(db).accrueInterest(today: '2026-12-01');
+      final after = (await Recurring(db).accruals(jar, today: '2026-12-01')).single;
+      expect((after.from, after.nextPay, after.netMinor), ('2026-12-01', '2027-01-01', 0));
     });
 
     test('confirmar con otra fecha y otro importe', () async {

@@ -15,6 +15,7 @@ import 'sync_page.dart';
 import 'theme.dart';
 import 'tutorial.dart';
 import 'txn_pages.dart';
+import 'update_ui.dart' show UpdatesPage;
 import 'widgets.dart';
 
 /// Quita tildes y mayúsculas, para encontrar «sincronizacion» o «Tema» igual.
@@ -85,8 +86,8 @@ List<SearchOption> searchOptions(BuildContext context) {
         open: (c, r) => settings(c, 'security')),
     (title: s.yourData, where: set, icon: Icons.ios_share_rounded,
         words: ['tus datos', 'exportar', 'recuperar', 'restaurar', 'datos y ajustes', 'export', 'restore'], open: (c, r) => settings(c, 'data')),
-    (title: s.updates, where: set, icon: Icons.update_rounded,
-        words: ['actualizaciones', 'version nueva', 'actualizar', 'github', 'updates'], open: (c, r) => settings(c, 'updates')),
+    (title: s.updates, where: more, icon: Icons.update_rounded,
+        words: ['actualizaciones', 'version nueva', 'actualizar', 'github', 'updates'], open: (c, r) => push(c, const UpdatesPage())),
     (title: s.debugLogTitle, where: set, icon: Icons.bug_report_outlined,
         words: ['registro', 'log', 'depuracion', 'error', 'fallo', 'enviar', 'debug'], open: (c, r) => settings(c, 'help')),
     (title: s.appearance, where: set, icon: Icons.palette_rounded,

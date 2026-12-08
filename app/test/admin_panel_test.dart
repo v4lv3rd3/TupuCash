@@ -185,8 +185,31 @@ void main() {
       final nameSize = tester.getSize(find.text('OnePlus CPH2663'));
       expect(nameSize.height, lessThan(30 * text), reason: 'el nombre del dispositivo cabe en una línea');
       expect(find.text('Cerrar sesión'), findsOneWidget, reason: 'solo el que sigue conectado');
+      // El de la sesión cerrada se puede eliminar de la lista.
+      await tester.tap(find.text('Eliminar'));
+      await settle();
+      expect(calls, contains('DELETE devices/d2/record'));
+      expect(find.text('Galaxy Tab S9 Ultra'), findsNothing);
       await shot('usuario');
       await tester.tap(find.text('Cerrar'));
+      await settle();
+
+      // Color del panel: se guarda en el servidor y cambia el tema al momento.
+      if (!wide) {
+        await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));
+        await settle();
+      }
+      await tester.tap(find.text('Configuración').last);
+      await settle();
+      await tester.dragUntilVisible(find.text('Violeta'), find.byType(ListView).first, const Offset(0, -200));
+      await tester.ensureVisible(find.text('Violeta'));
+      await settle();
+      await tester.tap(find.text('Violeta'));
+      await settle();
+      expect(calls, contains('PUT me/accent'));
+      expect(adminAccent.value, 'violet');
+      await shot('acento');
+      adminAccent.value = 'green';
       await settle();
 
       // Detalle de una hucha (miembros y acciones).

@@ -152,6 +152,19 @@ class MorePage extends ConsumerWidget {
           child: Column(children: [
             GuideTarget('more.settings', child: moreRow(Icons.settings_rounded, s.settings, s.settingsSub, () => push(() => const SettingsPage()))),
             GuideTarget('more.tutorials', child: moreRow(Icons.school_rounded, t.tutorials, t.tutorialsSub, () => push(() => const TutorialsPage()))),
+            // Actualizaciones de la app: avisa aquí mismo si hay versión nueva.
+            Builder(builder: (context) {
+              final r = ref.watch(updateProvider);
+              return ListTile(
+                minTileHeight: 56,
+                leading: Icon(r == null ? Icons.update_rounded : Icons.system_update_rounded, color: r == null ? T.textDim : context.accent.color),
+                title: Text(s.updates, style: T.tx(15, FontWeight.w600, T.text)),
+                subtitle: Text(r == null ? '${s.version} $appVersion' : s.updateAvailable(r.version),
+                    style: T.tx(12.5, FontWeight.w600, r == null ? T.textDim : context.accent.color)),
+                trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
+                onTap: () => push(() => const UpdatesPage()),
+              );
+            }),
           ]),
         ),
         const SizedBox(height: 24),
@@ -414,8 +427,6 @@ class SettingsPage extends ConsumerWidget {
                 () => Navigator.push(context, appPageRoute(builder: (_) => const BackupPage()))),
           ]),
         )),
-        SectionLabel(s.updates),
-        Spotlight(id: 'updates', focus: focus, child: const UpdatesPanel()),
         SectionLabel(s.helpSection),
         Spotlight(id: 'help', focus: focus, child: Panel(
           padding: const EdgeInsets.symmetric(vertical: 6),
