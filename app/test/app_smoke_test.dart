@@ -408,8 +408,19 @@ void main() {
     });
     await tester.tap(find.text('Saldo').last);
     await settle(tester);
-    await tester.scrollUntilVisible(find.text('REMUNERACIÓN'), 300, scrollable: find.byType(Scrollable).first);
-    expect(find.text('REMUNERACIÓN'), findsOneWidget);
+    // Remuneración: la primera fila de Saldo, como una cuenta; dentro, el total y cada una con su desglose.
+    expect(find.text('Remuneración'), findsOneWidget);
+    await tester.tap(find.text('Remuneración'));
+    await settle(tester);
+    expect(find.text('Acumulado hasta hoy (neto)'), findsOneWidget);
+    expect(find.text('Al mes'), findsOneWidget);
+    await tester.tap(find.text('Revolut'));
+    await settle(tester);
+    expect(find.text('Al mes (neto)'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    await tester.tap(find.byType(BackButton));
+    await settle(tester);
     await tester.tap(find.text('Revolut').first);
     await settle(tester);
     expect(find.text('Interés acumulado'), findsOneWidget);

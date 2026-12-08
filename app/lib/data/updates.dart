@@ -8,7 +8,7 @@ import 'net.dart';
 import 'repository.dart';
 
 /// Versión de esta compilación (la misma que `pubspec.yaml`; un test comprueba que coinciden).
-const appVersion = '0.9.9';
+const appVersion = '0.9.9.1';
 
 /// Repositorio público donde se publican las versiones (GitHub Releases con las APK).
 const updateRepo = 'v4lv3rd3/TupuCash';
@@ -86,11 +86,11 @@ class UpdateIntegrityException implements Exception {
   String toString() => 'UpdateIntegrityException($reason)';
 }
 
-/// Compara versiones «1.2.3» (y «1.2.3+4»): negativo si a < b.
+/// Compara versiones «1.2.3», «1.2.3.4» (arreglos) y «1.2.3+4»: negativo si a < b.
 int compareVersions(String a, String b) {
   List<int> parts(String v) => v.split('+').first.split('.').map((x) => int.tryParse(x.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0).toList();
   final x = parts(a), y = parts(b);
-  for (var i = 0; i < 3; i++) {
+  for (var i = 0; i < (x.length > y.length ? x.length : y.length); i++) {
     final d = (i < x.length ? x[i] : 0) - (i < y.length ? y[i] : 0);
     if (d != 0) return d;
   }

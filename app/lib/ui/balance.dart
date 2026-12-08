@@ -180,6 +180,8 @@ class BalancePage extends ConsumerWidget {
                 style: T.tx(13, FontWeight.w600, T.textDim)),
           ]),
         )),
+        // Remuneración: la primera, antes de las secciones, como una cuenta más.
+        if (!ref.watch(settingsProvider.select((x) => x.simple))) const RemunerationRow(),
         for (final sec in sections)
           if ((grouped[sec.id] ?? const []).any((b) => !b.account.hidden)) ...[
             Padding(
@@ -198,7 +200,6 @@ class BalancePage extends ConsumerWidget {
               ]),
             ),
           ],
-        if (!ref.watch(settingsProvider.select((x) => x.simple))) const RemunerationSection(),
         if (!ref.watch(settingsProvider.select((x) => x.simple))) const DebtsCard(),
         const SizedBox(height: 16),
         GuideTarget('bal.newAccount', child: OutlinedButton.icon(

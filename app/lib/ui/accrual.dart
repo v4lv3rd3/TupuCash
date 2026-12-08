@@ -6,7 +6,6 @@ import '../core/money.dart';
 import '../data/recurring.dart' show InterestAccrual;
 import '../l10n/strings.dart';
 import '../state/providers.dart';
-import 'balance.dart' show accountColor;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -60,9 +59,27 @@ class AccrualCard extends ConsumerWidget {
   }
 }
 
-/// Bloque de Saldo: todas las remuneraciones (cuentas y cripto) con lo acumulado y el total.
-class RemunerationSection extends ConsumerWidget {
-  const RemunerationSection({super.key});
+String _pct(double v) => (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2)).replaceAll('.', ',');
+
+/// «2,25 % TAE» o «0,15 % semanal».
+String rateLabel(S s, InterestAccrual a) =>
+    '${a.rule.rate.replaceAll('.', ',')} % ${a.rule.rateType == 'apy' ? 'TAE' : s.ratePer(a.rule.frequency)}';
+
+/// Totales de todas las remuneraciones de la hucha, en su moneda: acumulado, al mes y al año.
+({int accrued, int month, int year}) _totals(List<InterestAccrual> list, String base, Map<String, double> rates) {
+  var acc = 0, m = 0, y = 0;
+  for (final a in list) {
+    acc += Money.convert(accrualShown(a).minor, a.currency, base, rates);
+    m += Money.convert(a.monthlyNetMinor, a.currency, base, rates);
+    y += Money.convert(a.yearlyNetMinor, a.currency, base, rates);
+  }
+  return (accrued: acc, month: m, year: y);
+}
+
+/// En Saldo, la primera fila (antes de las secciones), como una cuenta más: lo acumulado y cuánto da al mes. Al
+/// tocarla, la pantalla de Remuneración.
+class RemunerationRow extends ConsumerWidget {
+  const RemunerationRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -73,49 +90,150 @@ class RemunerationSection extends ConsumerWidget {
     final list = ref.watch(accrualsProvider).value ?? const <InterestAccrual>[];
     if (jar == null || list.isEmpty) return const SizedBox.shrink();
     final base = jar.baseCurrency;
-    final total = list.fold(0, (x, a) => x + Money.convert(accrualShown(a).minor, a.currency, base, rates));
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
-        child: Row(children: [
-          Expanded(
-            child: Text(s.remunerationSection.toUpperCase(),
-                style: T.tx(12, FontWeight.w800, T.textDim).copyWith(letterSpacing: 0.8)),
-          ),
-          Text(Money.format(total, base, locale: locale, signed: true), style: T.tx(13, FontWeight.w700, T.textDim)),
-        ]),
-      ),
-      Panel(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(children: [
-          for (final a in list)
-            InkWell(
-              onTap: () => showAccrualSheet(context, a),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: Row(children: [
-                  TonalIcon(a.account.icon, accountColor(a.account)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(
-                        a.pooled.isEmpty ? a.account.name : '${a.account.name} +${a.pooled.length}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: T.tx(15, FontWeight.w600, T.text),
-                      ),
-                      Text(s.payIn(a.daysToPay), style: T.tx(12, FontWeight.w500, T.textDim)),
-                    ]),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(Money.format(accrualShown(a).minor, a.currency, locale: locale, signed: true),
-                      style: T.tx(15, FontWeight.w700, context.accent.color)),
+    final tot = _totals(list, base, rates);
+    final a = context.accent;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: T.surf1,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: a.color.withValues(alpha: 0.25))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => Navigator.push(context, appPageRoute(builder: (_) => const RemunerationPage())),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            child: Row(children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: a.container, borderRadius: BorderRadius.circular(14)),
+                child: Icon(Icons.percent_rounded, color: a.color, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(s.remunerationSection, style: T.tx(15, FontWeight.w700, T.text)),
+                  Text(s.remunerationRowSub(list.length, Money.format(tot.month, base, locale: locale)),
+                      style: T.tx(12, FontWeight.w500, T.textDim)),
                 ]),
               ),
-            ),
-        ]),
+              const SizedBox(width: 8),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(Money.format(tot.accrued, base, locale: locale, signed: true), style: T.tx(15, FontWeight.w800, a.color)),
+                Text(s.accruedShort, style: T.tx(12, FontWeight.w500, T.textDim)),
+              ]),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, color: T.textFaint),
+            ]),
+          ),
+        ),
       ),
-    ]);
+    );
+  }
+}
+
+/// Remuneración: lo acumulado entre todas, la estimación al mes y al año, y cada una con su tipo, cuándo se paga, lo
+/// acumulado y lo que da al mes. Al tocar una, su desglose.
+class RemunerationPage extends ConsumerWidget {
+  const RemunerationPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.s;
+    final locale = Localizations.localeOf(context).languageCode;
+    final jar = ref.watch(currentJarProvider);
+    final rates = ref.watch(ratesProvider);
+    final list = ref.watch(accrualsProvider).value ?? const <InterestAccrual>[];
+    final a = context.accent;
+    final base = jar?.baseCurrency ?? 'EUR';
+    final tot = _totals(list, base, rates);
+    String money(int m, String cur, {bool signed = false}) => Money.format(m, cur, locale: locale, signed: signed);
+    Widget stat(String label, String value) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(color: T.surf2, borderRadius: BorderRadius.circular(16)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: T.tx(12, FontWeight.w600, T.textDim)),
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: T.tx(18, FontWeight.w800, T.text))),
+            ]),
+          ),
+        );
+    Widget chip(String text, {bool accent = false}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(color: accent ? a.container : T.surf2, borderRadius: BorderRadius.circular(99)),
+          child: Text(text, style: T.tx(12, FontWeight.w700, accent ? a.light : T.text)),
+        );
+    return Scaffold(
+      appBar: AppBar(title: Text(s.remunerationSection, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+        Panel(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.accruedToday, style: T.tx(13, FontWeight.w500, T.textDim)),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(money(tot.accrued, base, signed: true), style: T.tx(34, FontWeight.w800, a.color).copyWith(letterSpacing: -1)),
+            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              stat(s.monthLabel, '≈ ${money(tot.month, base)}'),
+              const SizedBox(width: 10),
+              stat(s.yearLabel, '≈ ${money(tot.year, base)}'),
+            ]),
+            const SizedBox(height: 12),
+            Text(s.remunerationNote, style: T.tx(12, FontWeight.w500, T.textDim)),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
+          child: Text(s.byAccount.toUpperCase(), style: T.tx(12, FontWeight.w800, T.textDim).copyWith(letterSpacing: 0.8)),
+        ),
+        for (final x in list)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Material(
+              color: T.surf1,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => showAccrualSheet(context, x),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(x.account.name, style: T.tx(15, FontWeight.w700, T.text)),
+                          Text(
+                            x.pooled.isNotEmpty
+                                ? s.accrualWith(x.pooled.map((p) => p.name).join(', '))
+                                : x.withholdingPct > 0
+                                    ? s.withholdingPct(_pct(x.withholdingPct))
+                                    : s.noWithholding,
+                            style: T.tx(12, FontWeight.w500, T.textDim),
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        Text(money(accrualShown(x).minor, x.currency, signed: true), style: T.tx(15, FontWeight.w800, a.color)),
+                        Text(s.accruedShort, style: T.tx(12, FontWeight.w500, T.textDim)),
+                      ]),
+                    ]),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 6, runSpacing: 6, children: [
+                      chip(rateLabel(s, x)),
+                      chip(s.paysOn(s.shortDate(parseDateKey(x.nextPay)), s.inDays(x.daysToPay))),
+                      chip('≈ ${money(x.monthlyNetMinor, x.currency)} ${s.perMonth}', accent: true),
+                    ]),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
   }
 }
 
@@ -145,6 +263,7 @@ Future<void> showAccrualSheet(BuildContext context, InterestAccrual a) {
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('${s.accruedInterest} · ${a.account.name}', style: T.tx(18, FontWeight.w800, T.text)),
+          Text(rateLabel(s, a), style: T.tx(13, FontWeight.w600, T.textDim)),
           if (a.pooled.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
@@ -161,6 +280,8 @@ Future<void> showAccrualSheet(BuildContext context, InterestAccrual a) {
           row(s.accrualProgress(a.elapsedDays, a.periodDays), ''),
           row(s.accrualNextPay, s.shortDate(parseDateKey(a.nextPay))),
           row(s.accrualProjected, money(a.projectedNetMinor)),
+          row(s.monthlyNetLabel, '≈ ${money(a.monthlyNetMinor)}'),
+          row(s.yearlyNetLabel, '≈ ${money(a.yearlyNetMinor)}'),
         ]),
       ),
     ),

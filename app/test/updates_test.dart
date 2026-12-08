@@ -21,7 +21,14 @@ Map<String, dynamic> release(String tag) => {
 void main() {
   test('la versión de la app coincide con la de pubspec.yaml', () {
     final v = RegExp(r'^version:\s*([0-9.]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1);
-    expect(appVersion, v);
+    // Un arreglo lleva un cuarto número (0.9.9.1) que pubspec no admite: allí va la versión base.
+    expect(appVersion == v || appVersion.startsWith('$v.'), isTrue, reason: '$appVersion / $v');
+  });
+
+  test('un arreglo de cuatro números es más nuevo que su versión', () {
+    expect(compareVersions('0.9.9.1', '0.9.9'), greaterThan(0));
+    expect(compareVersions('0.9.10', '0.9.9.1'), greaterThan(0));
+    expect(compareVersions('0.9.9', '0.9.9.0'), 0);
   });
 
   test('comparar versiones', () {

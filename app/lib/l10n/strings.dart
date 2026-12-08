@@ -741,7 +741,6 @@ class S {
   String monthlyCommitments(String a) => _('Compromisos fijos: $a al mes', 'Fixed commitments: $a a month');
   String get portfolioValue => _('Valor de la cartera', 'Portfolio value');
   String get annualized => _('anualizada', 'annualized');
-  String get byAccount => _('Por cuenta', 'By account');
   String get perYearAtThisPace => _('Al año, a este ritmo', 'Per year at this pace');
   String get cardsAndLiabilities => _('Tarjetas y pasivos', 'Cards and liabilities');
   String get owedToPeople => _('A personas', 'To people');
@@ -1012,6 +1011,29 @@ class S {
   String get accrualNextPay => _('Próximo abono', 'Next payment');
   String accrualWith(String names) => _('Junto con $names', 'Together with $names');
   String accrualVia(String account) => _('Se ingresa en «$account»', 'Paid into “$account”');
+  String get byAccount => _('Por cuenta', 'By account');
+  String get perMonth => _('al mes', 'a month');
+  String get monthLabel => _('Al mes', 'Per month');
+  String get yearLabel => _('Al año', 'Per year');
+  String get accruedToday => _('Acumulado hasta hoy (neto)', 'Accrued so far (net)');
+  String get accruedShort => _('acumulado', 'accrued');
+  String get remunerationNote => _('Con la retención ya descontada. La estimación usa los saldos de hoy.',
+      "Withholding already taken off. The estimate uses today's balances.");
+  String remunerationRowSub(int n, String perMonth) =>
+      n == 1 ? _('1 cuenta · ≈ $perMonth al mes', '1 account · ≈ $perMonth a month') : _('$n cuentas · ≈ $perMonth al mes', '$n accounts · ≈ $perMonth a month');
+  String paysOn(String date, String when) => _('Se paga el $date · $when', 'Paid on $date · $when');
+  String inDays(int d) => d <= 0 ? _('hoy', 'today') : d == 1 ? _('mañana', 'tomorrow') : _('en $d días', 'in $d days');
+  String withholdingPct(String p) => _('Retención $p %', 'Withholding $p %');
+  String get noWithholding => _('Sin retención', 'No withholding');
+  String ratePer(String freq) => switch (freq) {
+        'daily' => _('diario', 'daily'),
+        'weekly' => _('semanal', 'weekly'),
+        'quarterly' => _('trimestral', 'quarterly'),
+        'yearly' => _('anual', 'yearly'),
+        _ => _('mensual', 'monthly'),
+      };
+  String get monthlyNetLabel => _('Al mes (neto)', 'Per month (net)');
+  String get yearlyNetLabel => _('Al año (neto)', 'Per year (net)');
   String get accrualHint => _('Toca para ver el bruto y la retención', 'Tap to see gross and withholding');
   String get basisAverage => _('Saldo medio del periodo', 'Average balance');
   String get basisEnd => _('Saldo del día de pago', 'Balance on pay day');

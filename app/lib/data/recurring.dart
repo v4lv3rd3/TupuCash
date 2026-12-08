@@ -392,5 +392,9 @@ class InterestAccrual {
     required this.projectedNetMinor,
   });
   int get withholdingMinor => grossMinor - netMinor;
+
+  /// Estimación neta al mes y al año con el saldo de hoy (abonos por año × el abono completo).
+  int get monthlyNetMinor => (projectedNetMinor * periodsPerYear(rule.frequency) / 12).round();
+  int get yearlyNetMinor => (projectedNetMinor * periodsPerYear(rule.frequency)).round();
   String get currency => account.currency;
 }
