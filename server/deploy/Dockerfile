@@ -22,7 +22,7 @@ FROM debian:bookworm-slim
 RUN useradd --system --uid 1000 --home-dir /data tupucash && mkdir /data && chown tupucash /data
 COPY --from=build /out/bundle /opt/tupucash
 COPY --from=web /web/admin /opt/tupucash/web/admin
-ENV TUPUCASH_DATA=/data TUPUCASH_PORT=8443 TUPUCASH_ADMIN_PORT=8444
+ENV TUPUCASH_DATA=/data TUPUCASH_PORT=8443 TUPUCASH_ADMIN_PORT=8444 TUPUCASH_DOCKER=1
 VOLUME /data
 EXPOSE 8443 8444
 USER tupucash

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart' as raw;
 import 'package:tupucash/data/backup.dart';
 import 'package:tupucash/data/db.dart';
 import 'package:tupucash/data/repository.dart';
@@ -107,5 +108,31 @@ void main() {
     await Repository(other).ensureDefaultJar('es');
     await other.close();
     expect(() => Backup.inspect(path, currentSchema: 7), throwsA(isA<BackupException>().having((e) => e.kind, 'kind', 'tooNew')));
+  });
+
+  test('una copia con código dentro: vistas se rechazan; disparadores ajenos no se ejecutan al recuperar', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    await Repository(a).ensureDefaultJar('es');
+    final file = await Backup(a).exportTo(dir, now: DateTime(2026, 12, 7));
+    await a.close();
+
+    final withView = File('${dir.path}/vista.tupucash');
+    file.copySync(withView.path);
+    var db = raw.sqlite3.open(withView.path);
+    db.execute('CREATE VIEW v AS SELECT * FROM jars');
+    db.close();
+    expect(() => Backup.inspect(withView.path, currentSchema: 999), throwsA(isA<BackupException>()));
+
+    // Un disparador que, al poner la copia al día, intentaría vaciar las cuentas.
+    db = raw.sqlite3.open(file.path);
+    db.execute('CREATE TRIGGER malo AFTER UPDATE ON jars BEGIN DELETE FROM accounts; END');
+    db.execute('CREATE TRIGGER malo2 AFTER INSERT ON transactions BEGIN DELETE FROM accounts; END');
+    db.close();
+    final b = AppDatabase(NativeDatabase.memory());
+    await Backup(b).restore(file.path, dir);
+    expect(await b.select(b.accounts).get(), isNotEmpty);
+    final triggers = await b.customSelect("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'malo%'").get();
+    expect(triggers, isEmpty);
+    await b.close();
   });
 }

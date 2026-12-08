@@ -503,26 +503,12 @@ void main() {
     expect(await a.count("SELECT COUNT(*) FROM jars WHERE id IN ('$ja', '$jb')"), 2);
   });
 
-  test('servidor sin cifrar (http, detrás de un proxy o en casa)', () async {
-    final d = Directory.systemTemp.createTempSync('tupu-http');
-    final plain = await srv.startServer(srv.ServerConfig(dataDir: d.path, port: 0, bind: '127.0.0.1', tls: srv.TlsMode.off, adminAllow: 'off'));
-    addTearDown(() async {
-      plain.backups.cancel();
-      await plain.http.close(force: true);
-      plain.store.close();
-      d.deleteSync(recursive: true);
-    });
-    final url = parseServerAddress('http://127.0.0.1:${plain.http.port}');
-    final probe = await SyncApi.probe(url);
-    expect(probe.fingerprint, isNull);
-    final r = await SyncApi(url).setup('ana', 'contraseña1', 'test');
-    final dev = Device()..session = SyncSession.fromLogin(url, null, r);
-    await dev.repo.ensureDefaultJar('es');
-    await dev.sdb.install();
-    await dev.sdb.enqueueAll();
-    final rep = await dev.sync();
-    expect(rep.pushed, greaterThan(10));
-    expect(await dev.sdb.pendingCount(), 0);
+  test('sin cifrar no: una dirección http se rechaza, y una sesión http guardada de antes no envía nada', () async {
+    expect(() => parseServerAddress('http://192.168.1.10:8443'), throwsA(isA<InsecureAddress>()));
+    expect(() => parseServerAddress('https://ana:clave@casa.lan'), throwsFormatException);
+    expect(parseServerAddress('casa.lan').toString(), 'https://casa.lan:8443');
+    await expectLater(SyncApi(Uri.parse('http://127.0.0.1:${server.http.port}')).call('GET', '/api/info'),
+        throwsA(isA<SyncError>().having((e) => e.code, 'code', 'insecure')));
   });
 
   test('errores del registro al servidor: solo si hay alguno nuevo, y cada línea una vez', () async {

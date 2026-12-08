@@ -45,6 +45,7 @@ class AccountPage extends ConsumerWidget {
     final txns = ref.watch(accountTxnsProvider(accountId)).value ?? const <TxnView>[];
     final sections = ref.watch(sectionsProvider).value ?? const [];
     final rule = ref.watch(interestRuleProvider(accountId)).value;
+    final pool = rule == null ? ref.watch(poolingRuleProvider(accountId)).value : null;
     if (b == null || jar == null) return const Scaffold(body: SizedBox.shrink());
     final ac = b.account;
     final repo = ref.read(repositoryProvider);
@@ -188,14 +189,31 @@ class AccountPage extends ConsumerWidget {
               onChanged: (v) => repo.setReconcile(ac.id, v),
             )),
             if (!simple)
-              SwitchListTile(
-              secondary: Icon(Icons.savings_rounded, color: T.textDim),
-              title: Text(s.remunerated, style: T.tx(15, FontWeight.w600, T.text)),
-              subtitle: Text(rule == null ? s.remuneratedOff : interestSummary(s, rule),
-                  style: T.tx(12, FontWeight.w600, rule == null ? T.textDim : context.accent.color)),
-              value: rule != null,
-              onChanged: (v) => v ? showInterestSheet(context, ref, ac, null) : repo.removeInterestRule(ac.id),
-            ),
+              // Tocar la fila abre la remuneración (para cambiarla); el interruptor la activa o la quita. Si la cuenta
+              // cobra a través de otra (remuneración compartida), se abre la de esa y quitarla la saca del grupo.
+              ListTile(
+                minTileHeight: 56,
+                leading: Icon(Icons.savings_rounded, color: T.textDim),
+                title: Text(s.remunerated, style: T.tx(15, FontWeight.w600, T.text)),
+                subtitle: Text(
+                    rule != null
+                        ? interestSummary(s, rule)
+                        : pool != null
+                            ? s.remuneratedVia(pool.recipient.name)
+                            : s.remuneratedOff,
+                    style: T.tx(12, FontWeight.w600, rule == null && pool == null ? T.textDim : context.accent.color)),
+                onTap: () => pool != null
+                    ? showInterestSheet(context, ref, pool.recipient, pool.rule)
+                    : showInterestSheet(context, ref, ac, rule),
+                trailing: Switch(
+                  value: rule != null || pool != null,
+                  onChanged: (v) => v
+                      ? showInterestSheet(context, ref, ac, null)
+                      : pool != null
+                          ? repo.unpool(ac.id)
+                          : repo.removeInterestRule(ac.id),
+                ),
+              ),
             if (isInvestLike(ac) && !simple)
               ListTile(
                 minTileHeight: 56,

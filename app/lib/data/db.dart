@@ -308,6 +308,11 @@ class InterestRules extends Table with SyncColumns {
   /// false: el interés queda pendiente de confirmar (Hoy).
   BoolColumn get autoConfirm => boolean().withDefault(const Constant(false))();
 
+  /// Remuneración compartida (v12): otras cuentas de la hucha que en el banco son la misma (separadas en la app para
+  /// organizarse). El interés se calcula sobre la suma de sus saldos y el de esta, y se ingresa en esta. Ids separados
+  /// por comas; null = solo esta cuenta.
+  TextColumn get pooledAccountIds => text().nullable()();
+
   /// Última fecha de pago ya generada.
   TextColumn get lastPaid => text().nullable()();
 }
@@ -340,7 +345,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? driftDatabase(name: 'tupucash', native: const DriftNativeOptions(shareAcrossIsolates: true)));
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -402,6 +407,10 @@ class AppDatabase extends _$AppDatabase {
             final cols = (await customSelect("PRAGMA table_info('categories')").get()).map((r) => r.read<String>('name'));
             if (!cols.contains('default_account_id')) await m.addColumn(categories, categories.defaultAccountId);
           }
+          if (from < 12) {
+            final cols = (await customSelect("PRAGMA table_info('interest_rules')").get()).map((r) => r.read<String>('name'));
+            if (!cols.contains('pooled_account_ids')) await m.addColumn(interestRules, interestRules.pooledAccountIds);
+          }
         },
       );
 
@@ -422,4 +431,9 @@ class AppDatabase extends _$AppDatabase {
       }
     }
   }
+}
+
+/// Las otras cuentas de una remuneración compartida ([InterestRules.pooledAccountIds]).
+extension InterestRulePool on InterestRule {
+  List<String> get pooled => [for (final id in (pooledAccountIds ?? '').split(',')) if (id.trim().isNotEmpty) id.trim()];
 }

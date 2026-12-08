@@ -1,0 +1,25 @@
+# Actualizador del servidor de TupuCash (como root, solo cuando se pide desde el panel).
+# Baja la última versión publicada, comprueba que está firmada con la clave del proyecto y su SHA-256, y la instala con
+# su install.sh. Nunca instala una versión igual o más vieja. La petición no lleva nada dentro: no se puede elegir qué
+# se instala.
+[Unit]
+Description=TupuCash: actualizar el servidor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Primero se quita la petición (rm no sigue enlaces): si algo falla, no se repite en bucle.
+ExecStartPre=/bin/rm -f /var/lib/tupucash/update-request
+ExecStart=/opt/tupucash/bin/tupucash_server self-update
+StateDirectory=tupucash-update
+StateDirectoryMode=0755
+PrivateTmp=true
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectClock=true
+RestrictRealtime=true
+LockPersonality=true
+TimeoutStartSec=15min

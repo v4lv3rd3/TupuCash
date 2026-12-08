@@ -10,16 +10,20 @@ import 'log.dart';
 import 'settings.dart';
 import 'store.dart';
 import 'tls.dart';
+import 'update.dart';
 import 'version.dart';
 
 /// Arranca el servidor con [cfg]: la sincronización (y el cliente web) en `cfg.port` y el panel de administración en
 /// `cfg.adminPort` (si no está apagado). Devuelve los dos `HttpServer`, la huella del certificado y lo demás.
 Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, Backups backups})> startServer(ServerConfig cfg) async {
   Directory(cfg.dataDir).createSync(recursive: true);
+  // Las finanzas de todos y los hashes de las contraseñas: solo para el usuario del servidor.
+  restrictDir(cfg.dataDir);
   final store = Store.open(cfg.dbPath);
+  restrictFile(cfg.dbPath);
   final settings = ServerSettings(store, fixed: cfg.fixedSettings);
   final log = ServerLog(level: settings.logLevel);
-  final api = Api(store, settings: settings, log: log);
+  final api = Api(store, settings: settings, log: log, setupAllow: IpAllow.parse(ServerConfig.env('SETUP_ALLOW') ?? 'private'));
   final material = switch (cfg.tls) {
     TlsMode.selfSigned => loadOrCreateSelfSigned(cfg.dataDir, names: cfg.tlsNames),
     TlsMode.files => loadFiles(cfg.certFile ?? (throw ArgumentError('Falta --cert')), cfg.keyFile ?? (throw ArgumentError('Falta --key'))),
@@ -30,7 +34,9 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
       : await io.serve(api.handler, cfg.bind, cfg.port, securityContext: material.context());
   http.autoCompress = true;
   http.idleTimeout = const Duration(seconds: 60);
+  http.serverHeader = null;
   final backups = Backups(store, cfg.backupDir, settings: settings)..schedule();
+  final updates = UpdateChecker(dataDir: cfg.dataDir, enabled: () => settings.updateCheck)..schedule();
   final scheme = material == null ? 'http' : 'https';
   stdout.writeln('TupuCash server $serverVersion escuchando en $scheme://${cfg.bind}:${http.port} (datos: ${cfg.dataDir})');
   if (material != null) stdout.writeln('Huella del certificado (SHA-256): ${material.fingerprint}');
@@ -44,6 +50,7 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
     final adminApi = AdminApi(store,
         settings: settings,
         backups: backups,
+        updates: updates,
         dataDir: cfg.dataDir,
         webDir: cfg.adminWebDir ?? _bundledAdminWeb(),
         log: log,
@@ -53,6 +60,8 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
         ? await io.serve(adminApi.handler, cfg.adminBind, cfg.adminPort)
         : await io.serve(adminApi.handler, cfg.adminBind, cfg.adminPort, securityContext: material.context());
     admin.autoCompress = true;
+    admin.idleTimeout = const Duration(seconds: 60);
+    admin.serverHeader = null;
     stdout.writeln('Panel de administración en $scheme://${cfg.adminBind}:${admin.port} (acceso: ${cfg.adminAllow})');
   } else {
     stdout.writeln('Panel de administración apagado (TUPUCASH_ADMIN_ALLOW=off)');

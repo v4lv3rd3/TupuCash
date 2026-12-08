@@ -1,2 +1,2 @@
 /// Versión del servidor (va a la par que la app).
-const serverVersion = '0.9.6';
+const serverVersion = '0.9.7';

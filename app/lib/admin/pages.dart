@@ -8,6 +8,7 @@ import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'admin_strings.dart';
 import 'client.dart';
+import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart';
 
 // ───────────── Piezas comunes ─────────────
 
@@ -508,6 +509,8 @@ class SummaryPage extends StatelessWidget {
             const gap = 12.0;
             final w = (c.maxWidth - 32 - gap * (cols - 1)) / cols;
             return pageList([
+              UpdateCard(client: client),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: gap,
                 runSpacing: gap,
@@ -517,6 +520,227 @@ class SummaryPage extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// Actualizaciones del servidor: si hay versión nueva, sus novedades y, con el servicio de actualización instalado,
+/// el botón para instalarla (lo hace un servicio aparte, como root, y solo si está firmada por el proyecto).
+class UpdateCard extends StatefulWidget {
+  final AdminClient client;
+  const UpdateCard({super.key, required this.client});
+
+  @override
+  State<UpdateCard> createState() => _UpdateCardState();
+}
+
+class _UpdateCardState extends State<UpdateCard> {
+  Map<String, dynamic>? u;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load({bool check = false}) async {
+    setState(() => busy = true);
+    try {
+      final r = check ? await widget.client.post('update/check') : await widget.client.get('update');
+      if (mounted) setState(() => u = r);
+    } catch (_) {
+      // Servidor de antes de 0.9.7 o sin conexión: la tarjeta no se enseña.
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _notes() => showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: T.surf1,
+      title: Text(context.a.whatsNew, style: T.tx(18, FontWeight.w800, T.text)),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: SelectableText(u!['notes'] as String? ?? '', style: T.tx(13.5, FontWeight.w500, T.text)),
+        ),
+      ),
+      actions: [
+        if (u!['url'] != null)
+          TextButton(onPressed: () => openUrl(u!['url'] as String), child: Text(context.a.download)),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(context.a.close)),
+      ],
+    ),
+  );
+
+  Future<void> _apply() async {
+    final s = context.a;
+    final to = u!['latest'] as String;
+    if (!await confirm(context, s.updateQ(to), s.updateBody, s.updateNow)) return;
+    if (!mounted) return;
+    final r = await run(context, () => widget.client.post('update/apply'));
+    if (r == null || !mounted) return;
+    // Esperar a que el servidor vuelva con la versión nueva (o diga qué ha fallado) y recargar el panel.
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _UpdatingDialog(client: widget.client, to: to),
+    );
+    if (!mounted) return;
+    if (result == 'done') {
+      reloadPage();
+    } else if (result != null) {
+      ScaffoldMessenger.of(context).showSnackBar(notice(s.updateFailed(result), kind: NoticeKind.error));
+      _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.a;
+    final x = u;
+    if (x == null) return const SizedBox.shrink();
+    final available = x['available'] == true;
+    final status = (x['status'] as Map?)?.cast<String, dynamic>();
+    final failed = status?['state'] == 'error' ? status!['message'] as String? : null;
+    final lines = <String>[
+      if (x['error'] != null && !available) s.checkFailed,
+      if (x['checkedAt'] != null) s.checkedAt(s.when(x['checkedAt'] as int)),
+      if (available && x['selfUpdate'] != true) x['docker'] == true ? s.updateDocker : s.updateManual,
+      if (failed != null) s.updateFailed(failed),
+    ];
+    return Panel(
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+      radius: 22,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              iconBox(context, available ? Icons.new_releases_rounded : Icons.verified_rounded),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.updates, style: T.tx(12.5, FontWeight.w600, T.textDim)),
+                    Text(
+                      available
+                          ? s.updateAvailable(x['latest'] as String)
+                          : x['latest'] == null
+                          ? s.currentVersion(x['current'] as String)
+                          : s.upToDate(x['current'] as String),
+                      style: T.tx(16, FontWeight.w800, available ? context.accent.light : T.text),
+                    ),
+                    for (final l in lines)
+                      Text(
+                        l,
+                        style: T.tx(
+                          12,
+                          FontWeight.w500,
+                          l == lines.lastOrNull && failed != null ? T.expense : T.textDim,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (available && x['selfUpdate'] == true)
+                  FilledButton.icon(
+                    onPressed: x['pending'] == true ? null : _apply,
+                    icon: const Icon(Icons.system_update_alt_rounded, size: 18),
+                    label: Text(s.updateNow),
+                  ),
+                if (available) OutlinedButton(onPressed: _notes, child: Text(s.whatsNew)),
+                TextButton(onPressed: busy ? null : () => _load(check: true), child: Text(s.checkNow)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UpdatingDialog extends StatefulWidget {
+  final AdminClient client;
+  final String to;
+  const _UpdatingDialog({required this.client, required this.to});
+
+  @override
+  State<_UpdatingDialog> createState() => _UpdatingDialogState();
+}
+
+class _UpdatingDialogState extends State<_UpdatingDialog> {
+  bool _stop = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _poll();
+  }
+
+  @override
+  void dispose() {
+    _stop = true;
+    super.dispose();
+  }
+
+  /// Cada pocos segundos (hasta 15 min): mientras se reinicia el servidor, las peticiones fallan; se sigue esperando.
+  Future<void> _poll() async {
+    final until = DateTime.now().add(const Duration(minutes: 15));
+    var started = false;
+    while (!_stop && DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(seconds: 3));
+      try {
+        final r = await widget.client.get('update');
+        if (r['current'] == widget.to) return _close('done');
+        final st = (r['status'] as Map?)?.cast<String, dynamic>();
+        if (st != null && st['state'] != 'error') started = true;
+        if (started && st?['state'] == 'error') return _close(st!['message'] as String? ?? '?');
+      } catch (_) {}
+    }
+    if (mounted) _close(context.a.checkFailed);
+  }
+
+  void _close(String result) {
+    if (mounted && !_stop) Navigator.pop(context, result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.a;
+    return AlertDialog(
+      backgroundColor: T.surf1,
+      content: Row(
+        children: [
+          const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3)),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.updating(widget.to), style: T.tx(15, FontWeight.w700, T.text)),
+                const SizedBox(height: 4),
+                Text(s.updatingSub, style: T.tx(12.5, FontWeight.w500, T.textDim)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -790,33 +1014,57 @@ class _UserDialogState extends State<UserDialog> {
             const SizedBox(height: 8),
             SectionLabel(s.devices),
             for (final dv in devices)
-              ListTile(
-                dense: true,
-                leading: Icon(
-                  dv['revoked'] == true ? Icons.phonelink_erase_rounded : Icons.smartphone_rounded,
-                  color: dv['revoked'] == true ? T.textFaint : T.textDim,
-                ),
-                title: Text(
-                  (dv['name'] as String).isEmpty ? (dv['platform'] as String) : dv['name'] as String,
-                  style: T.tx(14, FontWeight.w600, dv['revoked'] == true ? T.textFaint : T.text),
-                ),
-                subtitle: Text(
-                  dv['revoked'] == true ? s.revoked : s.lastSeen(s.when(dv['lastSeenAt'] as int?)),
-                  style: T.tx(12, FontWeight.w500, T.textDim),
-                ),
-                trailing: dv['revoked'] == true
-                    ? null
-                    : TextButton(
-                        onPressed: () async {
-                          final r = await run(
-                            context,
-                            () => widget.client.delete('devices/${dv['id']}'),
-                            ok: s.revoked,
+              // Nombre y última conexión ocupan todo el ancho; «Cerrar sesión», a la derecha si cabe y si no, debajo.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final revoked = dv['revoked'] == true;
+                    final button = revoked
+                        ? null
+                        : TextButton(
+                            onPressed: () async {
+                              final r = await run(
+                                context,
+                                () => widget.client.delete('devices/${dv['id']}'),
+                                ok: s.revoked,
+                              );
+                              if (r != null && mounted) setState(() => dv['revoked'] = true);
+                            },
+                            child: Text(s.revoke),
                           );
-                          if (r != null && mounted) setState(() => dv['revoked'] = true);
-                        },
-                        child: Text(s.revoke),
-                      ),
+                    final narrow = c.maxWidth < 380;
+                    final info = Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (dv['name'] as String).isEmpty ? (dv['platform'] as String) : dv['name'] as String,
+                          style: T.tx(14, FontWeight.w600, revoked ? T.textFaint : T.text),
+                        ),
+                        Text(
+                          revoked ? s.revoked : s.lastSeen(s.when(dv['lastSeenAt'] as int?)),
+                          style: T.tx(12, FontWeight.w500, T.textDim),
+                        ),
+                        if (narrow && button != null) button,
+                      ],
+                    );
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(
+                            revoked ? Icons.phonelink_erase_rounded : Icons.smartphone_rounded,
+                            color: revoked ? T.textFaint : T.textDim,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(child: info),
+                        if (!narrow && button != null) button,
+                      ],
+                    );
+                  },
+                ),
               ),
             if (!isMe) ...[
               const SizedBox(height: 8),
@@ -921,12 +1169,20 @@ class _JarsPageState extends State<JarsPage> {
           final jars = _jars = listOf(d, 'jars');
           if (jars.isEmpty) return emptyPage(s.noJars);
           return pageList([
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => setState(() => selected = sel == null ? <String>{} : null),
-                icon: Icon(sel == null ? Icons.checklist_rounded : Icons.close_rounded),
-                label: Text(sel == null ? s.select : s.cancel),
+            // Cabecera: cuántas hay y, a la derecha, seleccionar (separado de la lista).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 0, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('${jars.length} ${s.jars.toLowerCase()}', style: T.tx(14, FontWeight.w600, T.textDim)),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => selected = sel == null ? <String>{} : null),
+                    icon: Icon(sel == null ? Icons.checklist_rounded : Icons.close_rounded, size: 18),
+                    label: Text(sel == null ? s.select : s.cancel),
+                  ),
+                ],
               ),
             ),
             Panel(
@@ -1169,7 +1425,7 @@ class _InvitesPageState extends State<InvitesPage> {
                         i['kind'] == 'signup' ? Icons.person_add_rounded : Icons.savings_rounded,
                         color: i['state'] == 'active' ? null : T.textFaint,
                       ),
-                      title: i['code'] as String,
+                      title: '${(i['code'] as String).substring(0, 4)}-${(i['code'] as String).substring(4)}',
                       badges: [
                         badge(s.state(i['state'] as String), i['state'] == 'active' ? context.accent.color : T.textDim),
                       ],
@@ -1605,6 +1861,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   value: v('registration') == '1',
                   onChanged: (x) => _set('registration', x ? '1' : '0'),
                 ),
+                if (st.containsKey('update_check'))
+                  SwitchListTile(
+                    title: Text(s.updateCheck, style: T.tx(15, FontWeight.w600, T.text)),
+                    subtitle: sub('update_check', s.updateCheckSub),
+                    value: v('update_check') == '1',
+                    onChanged: (x) => _set('update_check', x ? '1' : '0'),
+                  ),
                 ListTile(
                   title: Text(s.logLevel, style: T.tx(15, FontWeight.w600, T.text)),
                   subtitle: Padding(

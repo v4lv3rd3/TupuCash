@@ -109,6 +109,40 @@ void main() {
 
     Future<List<Txn>> yields() => (db.select(db.txns)..where((t) => t.kind.equals('yield'))..orderBy([(t) => OrderingTerm.asc(t.date)])).get();
 
+    test('remuneración compartida: varias cuentas que en el banco son una; el interés, en la que se elige', () async {
+      Future<Account> bank(String name, int minor) async {
+        final id = await repo.createAccount(jarId: jar, name: name, group: 'available', currency: 'EUR', locale: 'es');
+        await repo.adjustOpening(jarId: jar, accountId: id, diff: minor, currency: 'EUR');
+        await db.customStatement("UPDATE transactions SET date = '2026-11-01' WHERE kind = 'opening'");
+        return (db.select(db.accounts)..where((a) => a.id.equals(id))).getSingle();
+      }
+
+      final casa = await bank('Casa', 100000), fijos = await bank('Fijos', 50000), variables = await bank('Variables', 25000);
+      final otra = await bank('Otra', 70000);
+      // Antes de juntarlas, todas se pueden juntar con «Casa».
+      expect((await repo.poolCandidates(casa)).map((a) => a.name), containsAll(['Fijos', 'Variables', 'Otra']));
+      final now = nowMs();
+      await db.into(db.interestRules).insert(InterestRulesCompanion.insert(
+          id: newId(), createdAt: now, updatedAt: now, jarId: jar, accountId: casa.id, validFrom: '2026-11-30', rate: '1',
+          rateType: const Value('period'), frequency: const Value('weekly'), payDay: const Value(1), compound: const Value(false),
+          basis: const Value('end'), lastPaid: const Value('2026-11-30'), autoConfirm: const Value(true),
+          pooledAccountIds: Value('${fijos.id},${variables.id}')));
+      await Recurring(db).accrueInterest(today: '2026-12-07');
+      final y = (await yields()).single;
+      final lines = await (db.select(db.txnLines)..where((l) => l.transactionId.equals(y.id) & l.accountId.isNotNull())).get();
+      expect(lines.single.accountId, casa.id, reason: 'se ingresa en la elegida');
+      expect(lines.single.amountMinor, 1750, reason: '1 % de 1.000 + 500 + 250 = 17,50 (la otra cuenta no cuenta)');
+      // Las del grupo saben por dónde cobran y ya no se pueden juntar con otra.
+      expect((await repo.watchPoolingRule(fijos.id).first)?.recipient.id, casa.id);
+      expect(await repo.watchPoolingRule(otra.id).first, isNull);
+      expect((await repo.poolCandidates(otra)).map((a) => a.name), isNot(contains('Fijos')));
+      expect((await repo.poolCandidates(casa)).map((a) => a.name), containsAll(['Fijos', 'Variables', 'Otra']));
+      // Sacar una del grupo.
+      await repo.unpool(fijos.id);
+      expect(await repo.watchPoolingRule(fijos.id).first, isNull);
+      expect((await repo.watchPoolingRule(variables.id).first)?.recipient.id, casa.id);
+    });
+
     test('0,15 % semanal compuesto sobre 1.000, pendientes de confirmar', () async {
       final a = await wallet(100000);
       await rule(a, rate: '0.15');

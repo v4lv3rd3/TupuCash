@@ -86,11 +86,30 @@ class LoginLimiter {
     return l;
   }
 
+  /// Claves recordadas ahora mismo.
+  int get size => _fails.length;
+
   bool blocked(Iterable<String> keys) => keys.any((k) => _recent(k).length >= maxFailures);
 
+  /// Tope de claves recordadas: quien prueba nombres al azar no hace crecer la memoria sin fin.
+  static const maxKeys = 20000;
+
   void fail(Iterable<String> keys) {
+    if (_fails.length > maxKeys) {
+      for (final k in _fails.keys.toList()) {
+        _recent(k);
+      }
+      // Si aun así hay demasiadas, se olvidan las más viejas.
+      if (_fails.length > maxKeys) {
+        final drop = _fails.keys.take(_fails.length - maxKeys ~/ 2).toList();
+        drop.forEach(_fails.remove);
+      }
+    }
     for (final k in keys) {
-      (_fails[k] ??= []).add(now());
+      final l = _fails[k] ??= [];
+      l.add(now());
+      // Para bloquear basta con recordar unos pocos fallos por clave.
+      if (l.length > maxFailures * 2) l.removeRange(0, l.length - maxFailures * 2);
     }
   }
 

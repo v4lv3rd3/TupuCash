@@ -6,6 +6,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'auth.dart' show newId;
 import 'settings.dart';
 import 'store.dart';
+import 'tls.dart' show restrictDir;
 
 /// Copias diarias de la base en `<data>/backups`, guardando las [keep] más recientes. Con [settings], cuántas y a qué
 /// hora se toman de los ajustes (cambiables desde el panel).
@@ -32,6 +33,7 @@ class Backups {
   /// Hace una copia ahora y borra las que sobran. Devuelve la ruta.
   String run() {
     Directory(dir).createSync(recursive: true);
+    restrictDir(dir);
     final n = DateTime.now();
     String two(int x) => x.toString().padLeft(2, '0');
     final stamp = '${n.year}${two(n.month)}${two(n.day)}-${two(n.hour)}${two(n.minute)}${two(n.second)}';
@@ -119,8 +121,13 @@ void checkBackupFile(String path) {
   try {
     final check = sqlite3.open(path, mode: OpenMode.readOnly);
     try {
+      check.execute('PRAGMA trusted_schema = OFF');
       final tables = check.select("SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r['name']).toSet();
       if (!tables.containsAll({'users', 'devices', 'rows', 'meta'})) throw const FormatException('No es una copia del servidor de TupuCash');
+      // Una copia de verdad solo tiene tablas e índices: vistas o disparadores serían código ajeno que se ejecutaría
+      // al leerla.
+      final odd = check.select("SELECT COUNT(*) AS n FROM sqlite_master WHERE type NOT IN ('table', 'index')").first['n'] as int;
+      if (odd > 0) throw const FormatException('La copia trae vistas o disparadores que una copia del servidor no tiene');
       final v = check.select('PRAGMA user_version').first.values.first as int;
       if (v > Store.schemaVersion) throw const FormatException('La copia es de un servidor más nuevo: actualiza antes');
       final ok = check.select('PRAGMA integrity_check').first.values.first;

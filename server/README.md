@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.6**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.7**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base).
 
@@ -15,8 +15,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.6-linux-x64.tar.gz
-   cd tupucash-server-0.9.6-linux-x64
+   tar xzf tupucash-server-0.9.7-linux-x64.tar.gz
+   cd tupucash-server-0.9.7-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -39,8 +39,14 @@ Los datos quedan en `server/deploy/data`. Las opciones van como variables de ent
 
 ## Actualizar
 
-- **Sin Docker:** descomprime el paquete nuevo y vuelve a ejecutar `sudo ./install.sh`. Cambia el programa y reinicia el
-  servicio; los datos (`/var/lib/tupucash`), el certificado y la configuración (`/etc/tupucash/server.env`) se quedan.
+- **Desde el panel (sin Docker):** el Resumen avisa cuando hay una versión nueva, con sus novedades, y el botón
+  **Actualizar ahora** la instala. Lo hace un servicio aparte (`tupucash-update`, instalado por `install.sh`), que solo
+  instala versiones **firmadas con la clave del proyecto**, con el SHA-256 correcto y más nuevas que la que hay. El
+  servidor solo puede pedir que se actualice, nunca elegir qué se instala. Se puede desactivar la búsqueda en
+  Configuración; para quitar el botón, `sudo systemctl disable --now tupucash-update.path`.
+- **Sin Docker, a mano:** descomprime el paquete nuevo y vuelve a ejecutar `sudo ./install.sh`. Cambia el programa y
+  reinicia el servicio; los datos (`/var/lib/tupucash`), el certificado y la configuración (`/etc/tupucash/server.env`)
+  se quedan.
 - **Con Docker:** desde la raíz del código actualizado, `docker compose -f server/deploy/docker-compose.yml up -d --build`.
 
 Las apps conectadas siguen funcionando: no hace falta volver a entrar.
@@ -51,8 +57,9 @@ En la app: **Más → Sincronizar**, escribe la dirección (`192.168.1.10` o `19
 
 1. La app enseña la **huella del certificado**: compárala con la del servidor (`tupucash-server fingerprint`). Si
    coincide, la app solo hablará con ese servidor (como SSH la primera vez).
-2. Si el servidor es nuevo, la primera persona que se conecta crea la **cuenta de administrador**. También se puede
-   crear antes: `tupucash-server user add <nombre> --admin`.
+2. Si el servidor es nuevo, la primera persona que se conecta **desde la red de casa** crea la **cuenta de
+   administrador** (desde fuera no se puede, para que nadie se adelante). También se puede crear antes:
+   `tupucash-server user add <nombre> --admin`.
 3. Si ya tenías datos en el servidor y en el móvil, la app pregunta si **juntarlos** o **quedarse solo con los del
    servidor** (guarda antes una copia de seguridad).
 
@@ -94,7 +101,8 @@ solo los **administradores**, con su usuario y contraseña. Tiene el mismo aspec
 - **Copias**: hacer una ahora, descargar, subir y **recuperar en caliente** (sin parar el servidor); cuántas se
   guardan y a qué hora; y **compactar la base de datos**.
 - **Errores de las apps**: lo que envían las apps cuando algo falla (anónimo), por dispositivo.
-- **Configuración**: registro abierto, nivel de registro, copias (cuántas y a qué hora) y caducidad de las invitaciones.
+- **Configuración**: registro abierto, nivel de registro, copias (cuántas y a qué hora), caducidad de las invitaciones y
+  buscar versiones nuevas.
   Las variables de entorno son solo el valor inicial: lo que cambies en el panel manda (y se guarda en la base).
 - **Registro**: quién hizo qué y cuándo en el panel.
 
@@ -120,11 +128,13 @@ certificado que la sincronización: el navegador avisará de que es propio la pr
 | `--admin-bind` | `TUPUCASH_ADMIN_BIND` | `0.0.0.0` | Dirección del panel |
 | `--admin-allow` | `TUPUCASH_ADMIN_ALLOW` | `private` | Quién entra al panel: `private`, IPs/rangos, `any` u `off` |
 | | `TUPUCASH_ADMIN_USER`, `TUPUCASH_ADMIN_PASSWORD` | | Crea el administrador al arrancar si no hay usuarios |
+| | `TUPUCASH_SETUP_ALLOW` | `private` | Desde dónde se puede crear la primera cuenta desde la app: `private`, IPs/rangos o `any` |
 
 **Acceso desde fuera de casa**: lo que prefieras. Con una VPN (WireGuard, Tailscale…) no hay que abrir nada. Si lo
 expones a internet, mejor detrás de un proxy con un certificado de verdad (Caddy, nginx, Traefik) con `--tls off`
 escuchando solo en local (`--bind 127.0.0.1`), o con `--tls files` y tu certificado. En la app, una dirección con
-`https://` y sin puerto usa el 443.
+`https://` y sin puerto usa el 443. La app **solo se conecta cifrada** (`https`): `--tls off` es para ponerlo detrás de
+un proxy con HTTPS, no para conectarse sin cifrar.
 
 ## Administrar
 
@@ -176,12 +186,24 @@ recuperada se vuelve a subir desde él.
 
 ## Seguridad
 
-- Contraseñas con **Argon2id**; tras 5 intentos fallidos en 15 minutos (por usuario o por IP) hay que esperar.
+- Contraseñas con **Argon2id**, calculadas aparte del resto de peticiones (muchos intentos a la vez no paran la
+  sincronización); tras 5 intentos fallidos en 15 minutos (por usuario o por IP) hay que esperar. También hay tope de
+  altas por IP, de códigos de invitación probados a ciegas y de intentos de cambiar la contraseña.
+- Cambiar la contraseña cierra las sesiones de los demás dispositivos.
+- Todo lo que llega tiene tope: tamaño de cada petición (muy pequeño sin sesión), de lo que se descomprime (una «bomba»
+  de gzip se corta enseguida), de cada fila, de huchas por cuenta, de sesiones por cuenta y de peticiones a la vez.
+- La primera cuenta (administrador) solo se crea desde la red de casa.
+- Actualizar desde el panel: solo versiones firmadas con la clave del proyecto (ECDSA P-256 sobre `SHA256SUMS.txt`),
+  comprobadas por un servicio aparte; nunca a una versión anterior. Comprobar si hay versión nueva consulta la lista
+  pública de versiones de GitHub una vez al día, sin enviar nada tuyo (se puede desactivar).
 - Cada dispositivo tiene su propia sesión; en el servidor solo se guarda la huella (SHA-256) de cada token.
 - Cada usuario solo ve sus huchas (y las que le comparten, con el rol que le den) y sus ajustes.
 - Panel de administración en otro puerto, solo para administradores y por defecto solo desde la red de casa; sesión en
   una cookie segura de 12 h, protección contra peticiones falsificadas y registro de cada acción.
-- Certificado propio ECDSA P-256 que la app fija la primera vez: si cambiara, la app deja de conectarse y avisa.
+- Certificado propio ECDSA P-256 que la app fija la primera vez: si cambiara, la app deja de conectarse y avisa. Solo
+  TLS 1.2 o superior, y la app no acepta conexiones sin cifrar.
+- Datos, copias y clave del certificado solo legibles por el usuario del servidor. Las copias subidas al panel se
+  comprueban antes de usarlas (y no pueden traer vistas ni disparadores); el panel solo sirve los ficheros de su web.
 - En el móvil, la sesión se guarda aparte de la base de datos: no viaja en las copias de seguridad ni en la copia del
   sistema de Android.
 - Sin cifrado de extremo a extremo (de momento): quien administra el servidor puede leer los datos que hay en él.

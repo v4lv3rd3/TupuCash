@@ -330,6 +330,10 @@ final schedulesProvider =
 final interestRuleProvider =
     StreamProvider.family<InterestRule?, String>((ref, accountId) => ref.watch(repositoryProvider).watchInterestRule(accountId));
 
+/// Si la cuenta cobra sus intereses a través de otra (remuneración compartida).
+final poolingRuleProvider = StreamProvider.family<({InterestRule rule, Account recipient})?, String>(
+    (ref, accountId) => ref.watch(repositoryProvider).watchPoolingRule(accountId));
+
 final allCategoriesProvider =
     StreamProvider<List<Category>>((ref) => ref.watch(repositoryProvider).watchAllCategories(ref.watch(currentJarIdProvider)));
 

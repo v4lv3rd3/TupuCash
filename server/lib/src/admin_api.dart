@@ -7,6 +7,8 @@ import 'package:shelf_router/shelf_router.dart';
 
 import 'api.dart' show ApiError;
 import 'auth.dart';
+import 'limits.dart';
+import 'update.dart';
 import 'backup.dart';
 import 'log.dart';
 import 'settings.dart';
@@ -68,6 +70,9 @@ class AdminApi {
   final Store store;
   final ServerSettings settings;
   final Backups backups;
+
+  /// Comprobar versiones nuevas y pedir la actualización (null: sin esa función, p. ej. en tests).
+  final UpdateChecker? updates;
   final PasswordHasher hasher;
   final LoginLimiter limiter;
   final ServerLog log;
@@ -82,12 +87,19 @@ class AdminApi {
   final DateTime startedAt = DateTime.now();
 
   static const sessionLength = Duration(hours: 12);
+
+  /// Tope de una copia subida.
+  static const maxUpload = 1024 * 1024 * 1024;
+
+  /// Contraseñas en un hilo aparte y como mucho dos a la vez.
+  late final Passwords passwords = Passwords(hasher);
   static const cookieName = 'tupu_admin';
   static const csrfHeader = 'x-tupucash-admin';
 
   AdminApi(this.store,
       {required this.settings,
       required this.backups,
+      this.updates,
       required this.dataDir,
       this.webDir,
       this.hasher = const PasswordHasher(),
@@ -133,8 +145,11 @@ class AdminApi {
       ..get('/admin/api/settings', _a((q, a) async => _json({'settings': settings.toJson()})))
       ..post('/admin/api/compact', _a(_compact))
       ..put('/admin/api/settings', _a(_saveSettings))
+      ..get('/admin/api/update', _a((q, a) async => _json(_updates.toJson())))
+      ..post('/admin/api/update/check', _a(_checkUpdate))
+      ..post('/admin/api/update/apply', _a(_applyUpdate))
       ..get('/admin/api/audit', _a((q, a) async => _json({'audit': store.auditLog()})));
-    return const Pipeline().addMiddleware(_ipCheck).addMiddleware(_errors).addMiddleware(_headers).addHandler((q) async {
+    return const Pipeline().addMiddleware(_ipCheck).addMiddleware(maxInFlight(64)).addMiddleware(_errors).addMiddleware(_headers).addHandler((q) async {
       if (q.url.path.startsWith('admin/api/')) return r.call(q);
       if (q.method != 'GET' && q.method != 'HEAD') return Response.notFound('');
       return _static(q);
@@ -163,6 +178,9 @@ class AdminApi {
           return _json({'error': 'bad_request', 'message': e.message}, 400);
         } on TypeError {
           return _json({'error': 'bad_request'}, 400);
+        } catch (e) {
+          stderr.writeln('Panel: error atendiendo ${q.method} /${q.url.path}: $e');
+          return _json({'error': 'internal'}, 500);
         }
       };
 
@@ -175,18 +193,15 @@ class AdminApi {
           'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
               "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'",
           if (q.url.path.startsWith('admin/api/')) 'cache-control': 'no-store',
+          if (q.requestedUri.scheme == 'https') 'strict-transport-security': 'max-age=31536000',
         });
       };
 
   static Response _json(Object body, [int status = 200]) =>
       Response(status, body: jsonEncode(body), headers: {'content-type': 'application/json; charset=utf-8'});
 
-  static Future<Map<String, dynamic>> _body(Request q, {int max = 1024 * 1024}) async {
-    final bytes = <int>[];
-    await for (final c in q.read()) {
-      bytes.addAll(c);
-      if (bytes.length > max) throw const ApiError(413, 'too_large');
-    }
+  static Future<Map<String, dynamic>> _body(Request q, [BodyLimit limit = BodyLimit.normal]) async {
+    final bytes = await readBody(q, limit);
     if (bytes.isEmpty) return {};
     final v = jsonDecode(utf8.decode(bytes));
     if (v is! Map<String, dynamic>) throw const FormatException('Se esperaba un objeto JSON');
@@ -220,7 +235,7 @@ class AdminApi {
   Handler _a(Future<Response> Function(Request, _Admin) f) => (q) async {
         _csrf(q);
         final token = _cookie(q);
-        final admin = token == null ? null : store.adminBySession(tokenHash(token));
+        final admin = token == null || token.length > 200 ? null : store.adminBySession(tokenHash(token));
         if (admin == null) throw const ApiError(401, 'unauthorized');
         return f(q, admin);
       };
@@ -232,17 +247,17 @@ class AdminApi {
 
   // ───────────── Acceso ─────────────
 
-  late final String _dummy = hasher.hash('tupucash-dummy-password');
+  late final Future<String> _dummy = passwords.hash('tupucash-dummy-password');
 
   Future<Response> _login(Request q) async {
     _csrf(q);
-    final b = await _body(q);
+    final b = await _body(q, BodyLimit.public);
     final u = _str(b, 'username', max: 64), p = _str(b, 'password', max: 1024);
     final keys = ['admin:${u.toLowerCase()}', 'ip:${_ip(q)}'];
     if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
     final user = store.userByName(u);
     final hash = user == null ? null : store.passwordHashOf(user.id);
-    final ok = hash != null ? hasher.verify(p, hash) : (hasher.verify(p, _dummy), false).$2;
+    final ok = hash != null ? await passwords.verify(p, hash) : (await passwords.verify(p, await _dummy), false).$2;
     if (!ok || user == null || user.disabledAt != null || !user.isAdmin) {
       limiter.fail(keys);
       log.info('panel: acceso fallido ip=${_ip(q)}');
@@ -331,7 +346,7 @@ class AdminApi {
     _checkPassword(p);
     if (store.userByName(u) != null) throw const ApiError(409, 'username_taken');
     final id = newId();
-    store.addUser(id, u, hasher.hash(p), admin: b['isAdmin'] == true, displayName: _str(b, 'displayName', max: 80, required: false));
+    store.addUser(id, u, await passwords.hash(p), admin: b['isAdmin'] == true, displayName: _str(b, 'displayName', max: 80, required: false));
     _audit(a, 'user.create', target: u, detail: b['isAdmin'] == true ? 'admin' : '');
     return _json({'user': _userJson(store.userById(id)!)}, 201);
   }
@@ -357,7 +372,10 @@ class AdminApi {
     if (b['password'] != null) {
       final p = _str(b, 'password', max: 1024);
       _checkPassword(p);
-      store.setPassword(id, hasher.hash(p));
+      store.setPassword(id, await passwords.hash(p));
+      // Contraseña nueva: fuera las sesiones abiertas con la anterior (salvo la de este panel).
+      final mine = _cookie(q);
+      store.revokeSessionsOf(id, exceptAdminSession: mine == null ? null : tokenHash(mine));
       changes.add('contraseña');
     }
     if (b['isAdmin'] is bool && b['isAdmin'] != u.isAdmin) {
@@ -565,13 +583,16 @@ class AdminApi {
     final n = DateTime.now();
     String two(int x) => x.toString().padLeft(2, '0');
     final name = 'subida-${n.year}${two(n.month)}${two(n.day)}-${two(n.hour)}${two(n.minute)}${two(n.second)}.sqlite';
+    final len = q.contentLength;
+    if (len != null && len > maxUpload) throw const ApiError(413, 'too_large');
+    if ((q.headers['content-encoding'] ?? 'identity') != 'identity') throw const ApiError(415, 'unsupported_encoding');
     final tmp = File('${backups.dir}/.$name.part');
     final sink = tmp.openWrite();
     var size = 0;
     try {
       await for (final c in q.read()) {
         size += c.length;
-        if (size > 4 * 1024 * 1024 * 1024) throw const ApiError(413, 'too_large');
+        if (size > maxUpload) throw const ApiError(413, 'too_large');
         sink.add(c);
       }
       await sink.close();
@@ -632,6 +653,25 @@ class AdminApi {
     return _json({'settings': settings.toJson()});
   }
 
+  // ───────────── Actualizaciones ─────────────
+
+  UpdateChecker get _updates => updates ?? (throw const ApiError(404, 'not_found'));
+
+  Future<Response> _checkUpdate(Request q, _Admin a) async {
+    await _updates.check();
+    return _json(_updates.toJson());
+  }
+
+  /// Pide al actualizador (servicio de root aparte) que instale la última versión. Solo si la hay y está instalado.
+  Future<Response> _applyUpdate(Request q, _Admin a) async {
+    final u = _updates;
+    if (!u.canSelfUpdate) throw const ApiError(409, 'no_self_update', 'Este servidor no se puede actualizar solo');
+    if (!u.available) throw const ApiError(409, 'up_to_date', 'Ya está la última versión');
+    u.request();
+    _audit(a, 'server.update', target: u.latest!.version);
+    return _json(u.toJson(), 202);
+  }
+
   // ───────────── Web del panel ─────────────
 
   static const _types = {
@@ -661,19 +701,34 @@ class AdminApi {
           '<code>TUPUCASH_ADMIN_WEB</code>.</p>',
           headers: {'content-type': 'text/html; charset=utf-8'});
     }
-    final root = Directory(dir).absolute.path;
+    final root = Directory(dir).resolveSymbolicLinksSync();
     var rel = q.url.path;
     if (rel.isEmpty) rel = 'index.html';
-    final file = File('$root/$rel').absolute;
-    // Nada fuera de la carpeta de la web; lo que no existe es una ruta del propio panel: su index.html.
-    final inside = file.path.startsWith('$root/') && !rel.split('/').contains('..');
-    final target = inside && file.existsSync() ? file : File('$root/index.html');
+    // Nada fuera de la carpeta de la web: solo nombres normales (sin «..», ocultos, barras invertidas, «%» ni nulos),
+    // y la ruta real (siguiendo enlaces) tiene que quedar dentro. Lo que no existe es una ruta del propio panel: su
+    // index.html.
+    final segs = rel.split('/');
+    final clean = rel.length < 512 &&
+        segs.every((s) => s.isNotEmpty && !s.startsWith('.') && !s.contains(RegExp(r'[\\%\x00:]')));
+    File target = File('$root/index.html');
+    if (clean) {
+      final f = File('$root/$rel');
+      if (f.existsSync()) {
+        final real = f.resolveSymbolicLinksSync();
+        if (real.startsWith('$root/') && FileSystemEntity.isFileSync(real)) target = File(real);
+      }
+    }
     final ext = target.path.split('.').last.toLowerCase();
-    final noCache = ext == 'html' || target.path.endsWith('flutter_service_worker.js') || target.path.endsWith('flutter_bootstrap.js');
+    // Los ficheros de la web se llaman igual en cada versión (main.dart.js…): el navegador los puede guardar, pero
+    // tiene que preguntar cada vez si han cambiado (ETag); si no, tras actualizar seguiría enseñando el panel viejo.
+    final stat = target.statSync();
+    final etag = '"${stat.modified.millisecondsSinceEpoch.toRadixString(36)}-${stat.size.toRadixString(36)}"';
+    final headers = {'cache-control': 'no-cache', 'etag': etag};
+    if (q.headers['if-none-match'] == etag) return Response.notModified(headers: headers);
     return Response.ok(q.method == 'HEAD' ? null : target.openRead(), headers: {
+      ...headers,
       'content-type': _types[ext] ?? 'application/octet-stream',
-      'content-length': '${target.lengthSync()}',
-      'cache-control': noCache ? 'no-cache' : 'public, max-age=3600',
+      'content-length': '${stat.size}',
     });
   }
 }

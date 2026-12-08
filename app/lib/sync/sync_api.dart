@@ -6,23 +6,33 @@ import 'dart:typed_data';
 import 'package:pointycastle/digests/sha256.dart';
 import 'package:tupucash_core/tupucash_core.dart';
 
+import '../data/net.dart';
+
 /// Huella SHA-256 de un certificado (DER), como la enseña el servidor: `AB:CD:…`.
 String certFingerprint(Uint8List der) =>
     SHA256Digest().process(der).map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join(':');
 
 /// Dirección del servidor a partir de lo que escribe la persona: `192.168.1.10`, `casa.lan:9000`,
-/// `https://tupu.midominio.es`… Sin esquema se usa https y, sin puerto, el 8443 del servidor.
+/// `https://tupu.midominio.es`… Sin esquema se usa https y, sin puerto, el 8443 del servidor. Solo https: sin cifrar,
+/// la contraseña y la sesión irían a la vista de cualquiera en la misma red ([InsecureAddress]).
 Uri parseServerAddress(String input) {
   var s = input.trim();
   if (s.isEmpty) throw const FormatException('empty');
   final hasScheme = s.contains('://');
   if (!hasScheme) s = 'https://$s';
   final u = Uri.parse(s);
-  if (u.scheme != 'https' && u.scheme != 'http') throw const FormatException('scheme');
+  if (u.scheme == 'http') throw const InsecureAddress();
+  if (u.scheme != 'https') throw const FormatException('scheme');
+  if (u.userInfo.isNotEmpty) throw const FormatException('userinfo');
   if (u.host.isEmpty) throw const FormatException('host');
   final port = u.hasPort ? u.port : (hasScheme ? (u.scheme == 'https' ? 443 : 80) : 8443);
   final path = u.path.endsWith('/') ? u.path.substring(0, u.path.length - 1) : u.path;
   return Uri(scheme: u.scheme, host: u.host, port: port, path: path);
+}
+
+/// Una dirección `http://` (sin cifrar): no se admite.
+class InsecureAddress extends FormatException {
+  const InsecureAddress() : super('insecure');
 }
 
 /// Un error al hablar con el servidor.
@@ -98,6 +108,8 @@ class SyncApi {
   }
 
   Future<Map<String, dynamic>> _send(HttpClient client, String method, String path, [Object? body]) async {
+    // Nunca sin cifrar (por si quedó guardada una dirección http de antes).
+    if (base.scheme != 'https') throw const SyncError(0, 'insecure');
     try {
       final rq = await client.openUrl(method, base.replace(path: '${base.path}$path')).timeout(timeout);
       rq.headers.set('accept', 'application/json');
@@ -113,7 +125,7 @@ class SyncApi {
         rq.add(bytes);
       }
       final rs = await rq.close().timeout(timeout);
-      final text = await rs.transform(utf8.decoder).join().timeout(timeout * 4);
+      final text = await readCapped(rs).timeout(timeout * 4);
       final json = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
       final map = json is Map<String, dynamic> ? json : <String, dynamic>{};
       if (rs.statusCode >= 400) {

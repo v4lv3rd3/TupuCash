@@ -15,7 +15,7 @@ pack() { # $1 arch, $2 bundle
   d=$(mktemp -d)
   mkdir "$d/$name"
   cp -r "$2/bin" "$2/lib" "$d/$name/"
-  cp deploy/install.sh deploy/tupucash-server.service deploy/server.env README.md ../LICENSE "$d/$name/"
+  cp deploy/install.sh deploy/tupucash-server.service deploy/tupucash-update.service deploy/tupucash-update.path deploy/server.env README.md ../LICENSE "$d/$name/"
   # La web del panel de administración (el servidor la busca en <paquete>/web/admin).
   mkdir -p "$d/$name/web" && cp -r build/admin_web "$d/$name/web/admin"
   tar -C "$d" -czf "$OUT/$name.tar.gz" "$name"

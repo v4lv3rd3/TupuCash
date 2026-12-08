@@ -350,6 +350,40 @@ void main() {
     expect(rule.withholdingPct, '19');
   });
 
+  testWidgets('remuneración compartida: varias cuentas, el interés en la elegida', (tester) async {
+    await pumpApp(tester, setup: () async {
+      await repo.createAccount(jarId: jarId, name: 'Gastos fijos', group: 'available', currency: 'EUR', locale: 'es');
+      await repo.createAccount(jarId: jarId, name: 'Gastos variables', group: 'available', currency: 'EUR', locale: 'es');
+    });
+    await tester.tap(find.text('Saldo').last);
+    await settle(tester);
+    await tester.tap(find.text('Gastos fijos'));
+    await settle(tester);
+    await tester.tap(find.text('Cuenta remunerada'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Interés'), '2');
+    for (final name in ['Banco', 'Gastos variables']) {
+      await tester.ensureVisible(find.widgetWithText(FilterChip, name));
+      await tester.tap(find.widgetWithText(FilterChip, name));
+      await settle(tester);
+    }
+    // El interés, en «Banco» (no en la cuenta desde la que se configura).
+    await tester.ensureVisible(find.text('El interés se ingresa en'));
+    await tester.tap(find.text('Gastos fijos').last);
+    await settle(tester);
+    await tester.tap(find.text('Banco').last);
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+    await settle(tester);
+    final rules = (await tester.runAsync(() => (db.select(db.interestRules)..where((r) => r.deletedAt.isNull())).get()))!;
+    final accs = (await tester.runAsync(() => db.select(db.accounts).get()))!;
+    String name(String id) => accs.firstWhere((a) => a.id == id).name;
+    expect(rules.map((r) => name(r.accountId)), ['Banco']);
+    expect(rules.single.pooled.map(name).toSet(), {'Gastos fijos', 'Gastos variables'});
+    // La ficha de «Gastos fijos» dice por dónde cobra.
+    expect(find.text('Cobra intereses a través de «Banco»'), findsOneWidget);
+  });
+
   testWidgets('categorías: cambiar icono con la galería y borrar moviendo movimientos', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.text('Más').last);

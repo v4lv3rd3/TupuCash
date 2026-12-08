@@ -16,6 +16,7 @@ class ServerSettings {
     'backup_keep': '14',
     'backup_hour': '3',
     'invite_days': '7',
+    'update_check': '1',
   };
 
   /// Lo guardado desde el panel; si no, lo del arranque; si no, el valor por defecto.
@@ -25,6 +26,7 @@ class ServerSettings {
   bool fromEnv(String key) => store.setting(key) == null && fixed.containsKey(key);
 
   bool get registration => value('registration') == '1';
+  bool get updateCheck => value('update_check') == '1';
   LogLevel get logLevel => parseLogLevel(value('log'));
   int get backupKeep => int.parse(value('backup_keep'));
   int get backupHour => int.parse(value('backup_hour'));
@@ -34,7 +36,7 @@ class ServerSettings {
   void set(String key, String v) {
     if (!defaults.containsKey(key)) throw FormatException('Ajuste desconocido: $key');
     final ok = switch (key) {
-      'registration' => v == '0' || v == '1',
+      'registration' || 'update_check' => v == '0' || v == '1',
       'log' => const {'off', 'info', 'debug'}.contains(v),
       'backup_keep' => (int.tryParse(v) ?? 0) >= 1 && int.parse(v) <= 365,
       'backup_hour' => (int.tryParse(v) ?? -1) >= 0 && int.parse(v) <= 23,

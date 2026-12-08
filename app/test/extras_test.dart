@@ -88,4 +88,23 @@ void main() {
     await repo.updateTxn(a, kind: 'expense', accountId: bank.id, categoryId: food.id, amountMinor: 2100, currency: 'EUR', date: '2026-12-02');
     expect(await repo.watchClearedBalance(bank.id).first, 97900);
   });
+
+  test('el fichero de un adjunto nunca sale de su carpeta, venga de donde venga el nombre', () {
+    final base = Directory('/datos/app');
+    Attachment att(String id, String name) =>
+        Attachment(id: id, createdAt: 0, createdBy: '', updatedAt: 0, updatedBy: '', clock: '', jarId: 'j', transactionId: 't', filename: name, mime: 'image/jpeg', size: 1, sha256: '');
+    expect(TxnExtras.attachmentFile(base, att('abc-123', 'foto.jpg')).path, '/datos/app/attachments/abc-123.jpg');
+    for (final (id, name) in [
+      ('../tupucash', 'x.sqlite'),
+      ('abc', 'foto./../../tupucash.sqlite'),
+      ('..', '.jpg'),
+      ('a/b', 'x.png'),
+      ('ok', 'x.jpg/../../y'),
+    ]) {
+      final f = TxnExtras.attachmentFile(base, att(id, name)).path;
+      expect(f.startsWith('/datos/app/attachments/'), isTrue, reason: f);
+      expect(f.substring('/datos/app/attachments/'.length).contains('/'), isFalse, reason: f);
+      expect(f.contains('..'), isFalse, reason: f);
+    }
+  });
 }

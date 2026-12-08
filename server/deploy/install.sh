@@ -16,7 +16,12 @@ ln -sf /opt/tupucash/bin/tupucash_server /usr/local/bin/tupucash-server
 install -d /etc/tupucash
 [ -f /etc/tupucash/server.env ] || install -m 644 "$here/server.env" /etc/tupucash/server.env
 install -m 644 "$here/tupucash-server.service" /etc/systemd/system/tupucash-server.service
+# Actualizar desde el panel: el servidor deja una petición y este servicio (root) instala la última versión firmada.
+install -m 644 "$here/tupucash-update.service" /etc/systemd/system/tupucash-update.service
+install -m 644 "$here/tupucash-update.path" /etc/systemd/system/tupucash-update.path
+install -d -m 755 /var/lib/tupucash-update
 systemctl daemon-reload
+systemctl enable --now tupucash-update.path
 systemctl enable --now tupucash-server
 systemctl restart tupucash-server
 sleep 2

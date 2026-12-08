@@ -61,6 +61,10 @@ class Backup {
       throw const BackupException('invalid');
     }
     try {
+      // Que el esquema de un fichero ajeno no pueda ejecutar funciones al leerlo; y una copia de la app no trae vistas.
+      raw.execute('PRAGMA trusted_schema = OFF');
+      final views = raw.select("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'view'").first['n'] as int;
+      if (views > 0) throw const BackupException('invalid');
       final tables = raw.select("SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r['name'] as String).toSet();
       if (!tables.containsAll({'jars', 'accounts', 'transactions', 'transaction_lines', 'categories'})) {
         throw const BackupException('invalid');
@@ -85,6 +89,17 @@ class Backup {
     // Copia aparte, puesta al día con las migraciones de esta versión.
     final work = File('${workDir.path}/restore-${DateTime.now().microsecondsSinceEpoch}.sqlite');
     await File(path).copy(work.path);
+    // Fuera los disparadores que traiga la copia (los de sincronizar son de cada móvil y los de esta app siguen en la
+    // base de la app): así nada escrito por otro se ejecuta al ponerla al día.
+    final clean = sqlite3.open(work.path);
+    try {
+      clean.execute('PRAGMA trusted_schema = OFF');
+      for (final r in clean.select("SELECT name FROM sqlite_master WHERE type = 'trigger'").toList()) {
+        clean.execute('DROP TRIGGER IF EXISTS "${(r['name'] as String).replaceAll('"', '""')}"');
+      }
+    } finally {
+      clean.close();
+    }
     final upgraded = AppDatabase(NativeDatabase(work));
     await upgraded.customSelect('SELECT 1').get(); // abre y migra
     await upgraded.close();

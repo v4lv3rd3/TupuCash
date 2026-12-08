@@ -21,6 +21,7 @@ class TlsMaterial {
   const TlsMaterial(this.certPem, this.keyPem);
 
   SecurityContext context() => SecurityContext()
+    ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2
     ..useCertificateChainBytes(certPem.codeUnits)
     ..usePrivateKeyBytes(keyPem.codeUnits);
 
@@ -55,10 +56,23 @@ TlsMaterial loadOrCreateSelfSigned(String dir, {List<String> names = const ['loc
   if (certF.existsSync() && keyF.existsSync()) return TlsMaterial(certF.readAsStringSync(), keyF.readAsStringSync());
   final m = generateSelfSigned(names: names);
   certF.parent.createSync(recursive: true);
+  restrictDir(certF.parent.path);
+  // La clave se crea vacía y solo legible por el servidor antes de escribirla (sin un instante legible por otros).
+  keyF.createSync();
+  restrictFile(keyF.path);
   keyF.writeAsStringSync(m.keyPem);
-  if (!Platform.isWindows) Process.runSync('chmod', ['600', keyF.path]);
   certF.writeAsStringSync(m.certPem);
   return m;
 }
 
 TlsMaterial loadFiles(String cert, String key) => TlsMaterial(File(cert).readAsStringSync(), File(key).readAsStringSync());
+
+/// Carpeta solo para el usuario del servidor (700): datos, copias y certificados son privados.
+void restrictDir(String path) {
+  if (!Platform.isWindows) Process.runSync('chmod', ['700', path]);
+}
+
+/// Fichero solo para el usuario del servidor (600).
+void restrictFile(String path) {
+  if (!Platform.isWindows) Process.runSync('chmod', ['600', path]);
+}

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
@@ -59,7 +60,15 @@ class RoundIconButton extends StatelessWidget {
 }
 
 /// Diálogo con un campo de texto (nombres de cuentas, categorías, huchas).
-Future<String?> askText(BuildContext context, {required String title, String initial = '', String? hint}) {
+Future<String?> askText(BuildContext context,
+    {required String title,
+    String initial = '',
+    String? hint,
+    String? label,
+    String? ok,
+    List<TextInputFormatter>? formatters,
+    TextCapitalization capitalization = TextCapitalization.sentences,
+    TextInputType? keyboard}) {
   final ctrl = TextEditingController(text: initial);
   final s = context.s;
   return showDialog<String>(
@@ -70,16 +79,44 @@ Future<String?> askText(BuildContext context, {required String title, String ini
       content: TextField(
         controller: ctrl,
         autofocus: true,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(hintText: hint),
+        textCapitalization: capitalization,
+        keyboardType: keyboard,
+        autocorrect: formatters == null,
+        enableSuggestions: formatters == null,
+        inputFormatters: formatters,
+        decoration: InputDecoration(hintText: hint, labelText: label),
         onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(s.save)),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(ok ?? s.save)),
       ],
     ),
   );
+}
+
+/// Código de invitación mientras se escribe: en mayúsculas, solo letras y números, y con el guion del medio puesto
+/// solo (`82WB-VQE5`). Pegado con espacios o guiones, también queda bien.
+class InviteCodeFormatter extends TextInputFormatter {
+  static const length = 8;
+  static const hint = 'XXXX-XXXX';
+
+  static String format(String raw) {
+    final clean = raw.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final c = clean.length > length ? clean.substring(0, length) : clean;
+    return c.length > 4 ? '${c.substring(0, 4)}-${c.substring(4)}' : c;
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    // Si se borra justo el guion, se borra también el carácter de antes (si no, el guion volvería a aparecer).
+    var raw = newValue.text;
+    if (oldValue.text.length == raw.length + 1 && oldValue.text.endsWith('-') && !raw.endsWith('-') && raw.length == 4) {
+      raw = raw.substring(0, 3);
+    }
+    final out = format(raw);
+    return TextEditingValue(text: out, selection: TextSelection.collapsed(offset: out.length));
+  }
 }
 
 /// Pregunta dos veces antes de algo que no se puede deshacer. La segunda, con el botón en rojo.

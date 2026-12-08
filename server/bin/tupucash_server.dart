@@ -20,6 +20,9 @@ Uso:
                                               Errores enviados por las apps: resumen por dispositivo,
                                               o los últimos envíos de uno (el id puede ir abreviado)
   tupucash-server fingerprint                 Huella del certificado propio
+  tupucash-server self-update                 Instala la última versión publicada si es más nueva (como root;
+                                              lo lanza tupucash-update.service cuando se pide desde el panel).
+                                              Solo instala versiones firmadas con la clave del proyecto
   tupucash-server version
 
 Opciones comunes:
@@ -100,6 +103,14 @@ Future<void> main(List<String> argv) async {
           throw _Fail(e.message);
         } on ArgumentError catch (e) {
           throw _Fail('${e.message}');
+        }
+      case 'self-update':
+        if (!Platform.isLinux) throw _Fail('Solo en Linux, con el servicio instalado por install.sh');
+        try {
+          final v = await SelfUpdater().run();
+          stdout.writeln(v == null ? 'Ya está la última versión ($serverVersion).' : 'Instalada la $v.');
+        } on StateError catch (e) {
+          throw _Fail(e.message);
         }
       case 'logs':
         final store = _open(data, create: false);

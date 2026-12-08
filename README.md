@@ -15,10 +15,10 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.6) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.6) · [cómo montarlo](server/README.md) |
-| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.6) |
-| **Panel de administración** web del servidor | ✅ Disponible (0.9.6) |
+| **App Android** | ✅ Disponible (0.9.7) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.7) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.7) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.7) |
 | **Cliente web** | 🚧 En desarrollo |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
@@ -119,6 +119,11 @@ tienes, así que nadie puede colarte otra app como si fuera una actualización.
 comprueba antes de instalar: si lo descargado no coincide exactamente, se borra y no se instala. A mano:
 `sha256sum TupuCash-<versión>-arm64.apk`.
 
+**`SHA256SUMS.txt` va firmado** (`SHA256SUMS.txt.sig`, ECDSA P-256) con la clave de versiones del proyecto. El servidor
+lo comprueba antes de actualizarse solo. A mano, con la clave pública
+[`tupucash-release.pub`](server/deploy/tupucash-release.pub):
+`openssl dgst -sha256 -verify tupucash-release.pub -signature SHA256SUMS.txt.sig SHA256SUMS.txt`.
+
 **El código se compila y se prueba en público** con [GitHub Actions](../../actions/workflows/build.yml) en cada
 versión: puedes ver que este código compila, pasa los tests y descargar la APK resultante. Esa APK va firmada con una
 clave de depuración, así que no es idéntica a la oficial; si prefieres no fiarte de nadie, compílala tú (abajo).
@@ -133,8 +138,9 @@ clave de depuración, así que no es idéntica a la oficial; si prefieres no fia
 | Sincronizar (solo si lo conectas) | Tu servidor, el que tú montes |
 
 Ninguna de las tres primeras lleva datos tuyos: solo se pide el precio de lo que sigues o la última versión publicada.
-Tus datos solo van a tu servidor, si conectas uno. Con su certificado propio, la app enseña su huella la primera vez y
-después solo habla con ese servidor; la sesión se guarda aparte y no viaja en las copias de seguridad.
+Tus datos solo van a tu servidor, si conectas uno, y siempre cifrados (la app no admite conexiones sin cifrar). Con su
+certificado propio, la app enseña su huella la primera vez y después solo habla con ese servidor; la sesión se guarda
+aparte y no viaja en las copias de seguridad.
 
 **Permisos de Android:**
 

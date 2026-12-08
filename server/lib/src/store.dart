@@ -32,6 +32,8 @@ class Device {
 class Store {
   final Database db;
   Store(this.db) {
+    // Que el esquema de un fichero ajeno (una copia subida) no pueda ejecutar funciones al leerlo.
+    db.execute('PRAGMA trusted_schema = OFF');
     db.execute('PRAGMA journal_mode = WAL');
     db.execute('PRAGMA synchronous = NORMAL');
     db.execute('PRAGMA busy_timeout = 5000');
@@ -432,6 +434,50 @@ class Store {
             seq: r['seq'] as int,
           ),
       ];
+
+  /// Como [changesSince], pero sin pasar de [maxBytes] (aprox., lo guardado de cada fila; al menos una fila) ni de
+  /// [limit] filas. `more`: quedan más.
+  ({List<SyncChange> changes, int bytes, bool more}) changesPage(String scope, int since, int limit, int maxBytes) {
+    final out = <SyncChange>[];
+    var bytes = 0, more = false;
+    for (final r in _since.select([scope, since, limit + 1])) {
+      if (out.length >= limit) {
+        more = true;
+        break;
+      }
+      final data = r['data'] as String, clock = r['clock'] as String;
+      final size = data.length + clock.length + 100;
+      if (out.isNotEmpty && bytes + size > maxBytes) {
+        more = true;
+        break;
+      }
+      bytes += size;
+      out.add(SyncChange(scope: scope, table: r['tbl'] as String, id: r['id'] as String, row: _syncRow(data, clock), seq: r['seq'] as int));
+    }
+    return (changes: out, bytes: bytes, more: more);
+  }
+
+  /// Huchas de las que [userId] es propietario.
+  int ownedJars(String userId) =>
+      db.select("SELECT COUNT(*) AS n FROM members WHERE user_id = ? AND role = 'owner'", [userId]).first['n'] as int;
+
+  /// Dispositivos con sesión abierta de [userId].
+  int activeDevices(String userId) =>
+      db.select('SELECT COUNT(*) AS n FROM devices WHERE user_id = ? AND revoked_at IS NULL', [userId]).first['n'] as int;
+
+  /// Cierra la sesión del dispositivo de [userId] que lleva más tiempo sin conectarse.
+  void revokeOldestDevice(String userId) => db.execute('''
+      UPDATE devices SET revoked_at = ? WHERE id = (
+        SELECT id FROM devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY COALESCE(last_seen_at, created_at) LIMIT 1)''',
+      [_now(), userId]);
+
+  /// Cierra todas las sesiones de [userId] (dispositivos y panel), salvo el dispositivo [exceptDevice] y la sesión del
+  /// panel [exceptAdminSession] (hash). Al cambiar la contraseña.
+  void revokeSessionsOf(String userId, {String? exceptDevice, String? exceptAdminSession}) {
+    db.execute('UPDATE devices SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND id IS NOT ?',
+        [_now(), userId, exceptDevice]);
+    db.execute('DELETE FROM admin_sessions WHERE user_id = ? AND token_hash IS NOT ?', [userId, exceptAdminSession]);
+  }
 
   int rowCount() => db.select('SELECT COUNT(*) AS n FROM rows').first['n'] as int;
 

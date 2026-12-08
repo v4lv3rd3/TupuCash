@@ -998,6 +998,7 @@ class Repository {
     int? capMinor,
     String? incomeCategoryId,
     required bool autoConfirm,
+    List<String> pooled = const [],
   }) async {
     final today = dateKey(DateTime.now());
     final now = nowMs();
@@ -1014,6 +1015,7 @@ class Repository {
       rate: Value(rate), rateType: Value(rateType), frequency: Value(frequency), payDay: Value(payDay),
       compound: Value(compound), basis: Value(basis), withholdingPct: Value(withholdingPct), capMinor: Value(capMinor),
       incomeCategoryId: Value(incomeCategoryId), autoConfirm: Value(autoConfirm), updatedAt: Value(now),
+      pooledAccountIds: Value(pooled.where((id) => id != accountId).isEmpty ? null : pooled.where((id) => id != accountId).join(',')),
     );
     if (current != null && current.validFrom == today) {
       await (db.update(db.interestRules)..where((r) => r.id.equals(current.id))).write(companion);
@@ -1030,6 +1032,57 @@ class Repository {
     final now = nowMs();
     await (db.update(db.interestRules)..where((r) => r.accountId.equals(accountId) & r.deletedAt.isNull()))
         .write(InterestRulesCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+  }
+
+  /// Regla vigente (la más reciente) de cada cuenta remunerada.
+  static Map<String, InterestRule> currentRules(Iterable<InterestRule> rules) {
+    final out = <String, InterestRule>{};
+    for (final r in rules.toList()..sort((a, b) => a.validFrom.compareTo(b.validFrom))) {
+      if (r.deletedAt == null) out[r.accountId] = r;
+    }
+    return out;
+  }
+
+  static List<String> pooledOf(InterestRule r) => r.pooled;
+
+  /// Si [accountId] cobra sus intereses a través de otra cuenta (remuneración compartida): esa regla y esa cuenta.
+  Stream<({InterestRule rule, Account recipient})?> watchPoolingRule(String accountId) =>
+      (db.select(db.interestRules)..where((r) => r.deletedAt.isNull())).watch().asyncMap((rules) async {
+        for (final r in currentRules(rules).values) {
+          if (r.accountId == accountId || !pooledOf(r).contains(accountId)) continue;
+          final acc = await (db.select(db.accounts)..where((a) => a.id.equals(r.accountId) & a.deletedAt.isNull())).getSingleOrNull();
+          if (acc != null) return (rule: r, recipient: acc);
+        }
+        return null;
+      });
+
+  /// Cuentas que se pueden juntar con [account] en una remuneración compartida: de la misma hucha y moneda, de dinero
+  /// disponible (no inversiones ni deudas), y que no cobren ya por su cuenta ni a través de otra.
+  Future<List<Account>> poolCandidates(Account account) async {
+    final rules = currentRules(await (db.select(db.interestRules)..where((r) => r.deletedAt.isNull())).get());
+    final busy = <String>{};
+    for (final r in rules.values) {
+      if (r.accountId != account.id) busy.add(r.accountId);
+      if (r.accountId != account.id) busy.addAll(pooledOf(r));
+    }
+    final accs = await (db.select(db.accounts)
+          ..where((a) =>
+              a.jarId.equals(account.jarId) & a.deletedAt.isNull() & a.currency.equals(account.currency) &
+              a.group.equals('available') & a.subtype.equals('normal') & a.id.isNotValue(account.id))
+          ..orderBy([(a) => OrderingTerm.asc(a.sortOrder)]))
+        .get();
+    return [for (final a in accs) if (!busy.contains(a.id) && a.assetId == null) a];
+  }
+
+  /// Saca [accountId] de la remuneración compartida en la que esté (vuelve a ser una cuenta sin remunerar).
+  Future<void> unpool(String accountId) async {
+    final rules = currentRules(await (db.select(db.interestRules)..where((r) => r.deletedAt.isNull())).get());
+    for (final r in rules.values) {
+      final ids = pooledOf(r);
+      if (!ids.remove(accountId)) continue;
+      await (db.update(db.interestRules)..where((x) => x.id.equals(r.id)))
+          .write(InterestRulesCompanion(pooledAccountIds: Value(ids.isEmpty ? null : ids.join(',')), updatedAt: Value(nowMs())));
+    }
   }
 
   // ───────────────────────── Presupuesto (0.5) ─────────────────────────

@@ -151,6 +151,14 @@ class S {
   String get description => _('Descripción', 'Description');
   String get hiddenAccount => _('Ocultar en Saldo', 'Hide in Balance');
   String get remunerated => _('Cuenta remunerada', 'Interest-bearing account');
+  String get sharedRemuneration => _('Comparte la remuneración', 'Shared interest');
+  String get sharedRemunerationSub => _(
+      'Cuentas de la app que en el banco son una sola: el interés se calcula sobre la suma de sus saldos.',
+      'Accounts in the app that are one account at the bank: interest is calculated on the sum of their balances.');
+  String get sharedRemunerationNone => _('No hay otras cuentas de esta moneda para juntar.', 'No other accounts in this currency to combine.');
+  String get interestGoesTo => _('El interés se ingresa en', 'Interest is paid into');
+  String remuneratedVia(String account) => _('Cobra intereses a través de «$account»', 'Earns interest through “$account”');
+  String remunerationShared(int n) => n == 1 ? _('compartida con 1 cuenta', 'shared with 1 account') : _('compartida con $n cuentas', 'shared with $n accounts');
   String get remuneratedOff => _('Actívala para calcular el interés automáticamente', 'Turn on to calculate interest automatically');
   String get accountMovements => _('Movimientos de la cuenta', 'Account activity');
   String get noAccountMovements => _('Esta cuenta aún no tiene movimientos.', 'No transactions in this account yet.');
@@ -987,7 +995,8 @@ class S {
   String get basisAverage => _('Saldo medio del periodo', 'Average balance');
   String get basisEnd => _('Saldo del día de pago', 'Balance on pay day');
   String get withholding => _('Retención', 'Withholding');
-  String get cap => _('Límite remunerado (opcional)', 'Interest cap (optional)');
+  String get cap => _('Límite', 'Cap');
+  String get capHint => _('Sin límite', 'No cap');
   String get confirmYields => _('Confirmar cada interés', 'Confirm each payment');
   String get confirmYieldsHint => _('Queda pendiente en Hoy para que lo revises; si no, se apunta solo.',
       'It waits in Today for you to review; otherwise it is recorded automatically.');

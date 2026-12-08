@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'net.dart';
+
 /// Un resultado de búsqueda: un listado concreto de un activo (bolsa y moneda) con su último precio.
 class PriceQuote {
   final String symbol; // en la fuente; las de CoinGecko llevan el prefijo «cg:»
@@ -46,7 +48,7 @@ Future<dynamic> _getJson(String url, Duration timeout) async {
     req.headers.set(HttpHeaders.acceptHeader, 'application/json');
     final res = await req.close().timeout(timeout);
     if (res.statusCode != 200) return null;
-    return jsonDecode(await res.transform(utf8.decoder).join().timeout(timeout));
+    return jsonDecode(await readCapped(res, max: 8 * 1024 * 1024).timeout(timeout));
   } catch (_) {
     return null;
   } finally {

@@ -7271,6 +7271,17 @@ class $InterestRulesTable extends InterestRules
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _pooledAccountIdsMeta = const VerificationMeta(
+    'pooledAccountIds',
+  );
+  @override
+  late final GeneratedColumn<String> pooledAccountIds = GeneratedColumn<String>(
+    'pooled_account_ids',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _lastPaidMeta = const VerificationMeta(
     'lastPaid',
   );
@@ -7304,6 +7315,7 @@ class $InterestRulesTable extends InterestRules
     capMinor,
     incomeCategoryId,
     autoConfirm,
+    pooledAccountIds,
     lastPaid,
   ];
   @override
@@ -7458,6 +7470,15 @@ class $InterestRulesTable extends InterestRules
         ),
       );
     }
+    if (data.containsKey('pooled_account_ids')) {
+      context.handle(
+        _pooledAccountIdsMeta,
+        pooledAccountIds.isAcceptableOrUnknown(
+          data['pooled_account_ids']!,
+          _pooledAccountIdsMeta,
+        ),
+      );
+    }
     if (data.containsKey('last_paid')) {
       context.handle(
         _lastPaidMeta,
@@ -7553,6 +7574,10 @@ class $InterestRulesTable extends InterestRules
         DriftSqlType.bool,
         data['${effectivePrefix}auto_confirm'],
       )!,
+      pooledAccountIds: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pooled_account_ids'],
+      ),
       lastPaid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}last_paid'],
@@ -7602,6 +7627,11 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
   /// false: el interés queda pendiente de confirmar (Hoy).
   final bool autoConfirm;
 
+  /// Remuneración compartida (v12): otras cuentas de la hucha que en el banco son la misma (separadas en la app para
+  /// organizarse). El interés se calcula sobre la suma de sus saldos y el de esta, y se ingresa en esta. Ids separados
+  /// por comas; null = solo esta cuenta.
+  final String? pooledAccountIds;
+
   /// Última fecha de pago ya generada.
   final String? lastPaid;
   const InterestRule({
@@ -7625,6 +7655,7 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
     this.capMinor,
     this.incomeCategoryId,
     required this.autoConfirm,
+    this.pooledAccountIds,
     this.lastPaid,
   });
   @override
@@ -7656,6 +7687,9 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
       map['income_category_id'] = Variable<String>(incomeCategoryId);
     }
     map['auto_confirm'] = Variable<bool>(autoConfirm);
+    if (!nullToAbsent || pooledAccountIds != null) {
+      map['pooled_account_ids'] = Variable<String>(pooledAccountIds);
+    }
     if (!nullToAbsent || lastPaid != null) {
       map['last_paid'] = Variable<String>(lastPaid);
     }
@@ -7690,6 +7724,9 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
           ? const Value.absent()
           : Value(incomeCategoryId),
       autoConfirm: Value(autoConfirm),
+      pooledAccountIds: pooledAccountIds == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pooledAccountIds),
       lastPaid: lastPaid == null && nullToAbsent
           ? const Value.absent()
           : Value(lastPaid),
@@ -7722,6 +7759,7 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
       capMinor: serializer.fromJson<int?>(json['capMinor']),
       incomeCategoryId: serializer.fromJson<String?>(json['incomeCategoryId']),
       autoConfirm: serializer.fromJson<bool>(json['autoConfirm']),
+      pooledAccountIds: serializer.fromJson<String?>(json['pooledAccountIds']),
       lastPaid: serializer.fromJson<String?>(json['lastPaid']),
     );
   }
@@ -7749,6 +7787,7 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
       'capMinor': serializer.toJson<int?>(capMinor),
       'incomeCategoryId': serializer.toJson<String?>(incomeCategoryId),
       'autoConfirm': serializer.toJson<bool>(autoConfirm),
+      'pooledAccountIds': serializer.toJson<String?>(pooledAccountIds),
       'lastPaid': serializer.toJson<String?>(lastPaid),
     };
   }
@@ -7774,6 +7813,7 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
     Value<int?> capMinor = const Value.absent(),
     Value<String?> incomeCategoryId = const Value.absent(),
     bool? autoConfirm,
+    Value<String?> pooledAccountIds = const Value.absent(),
     Value<String?> lastPaid = const Value.absent(),
   }) => InterestRule(
     id: id ?? this.id,
@@ -7798,6 +7838,9 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
         ? incomeCategoryId.value
         : this.incomeCategoryId,
     autoConfirm: autoConfirm ?? this.autoConfirm,
+    pooledAccountIds: pooledAccountIds.present
+        ? pooledAccountIds.value
+        : this.pooledAccountIds,
     lastPaid: lastPaid.present ? lastPaid.value : this.lastPaid,
   );
   InterestRule copyWithCompanion(InterestRulesCompanion data) {
@@ -7828,6 +7871,9 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
       autoConfirm: data.autoConfirm.present
           ? data.autoConfirm.value
           : this.autoConfirm,
+      pooledAccountIds: data.pooledAccountIds.present
+          ? data.pooledAccountIds.value
+          : this.pooledAccountIds,
       lastPaid: data.lastPaid.present ? data.lastPaid.value : this.lastPaid,
     );
   }
@@ -7855,6 +7901,7 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
           ..write('capMinor: $capMinor, ')
           ..write('incomeCategoryId: $incomeCategoryId, ')
           ..write('autoConfirm: $autoConfirm, ')
+          ..write('pooledAccountIds: $pooledAccountIds, ')
           ..write('lastPaid: $lastPaid')
           ..write(')'))
         .toString();
@@ -7882,6 +7929,7 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
     capMinor,
     incomeCategoryId,
     autoConfirm,
+    pooledAccountIds,
     lastPaid,
   ]);
   @override
@@ -7908,6 +7956,7 @@ class InterestRule extends DataClass implements Insertable<InterestRule> {
           other.capMinor == this.capMinor &&
           other.incomeCategoryId == this.incomeCategoryId &&
           other.autoConfirm == this.autoConfirm &&
+          other.pooledAccountIds == this.pooledAccountIds &&
           other.lastPaid == this.lastPaid);
 }
 
@@ -7932,6 +7981,7 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
   final Value<int?> capMinor;
   final Value<String?> incomeCategoryId;
   final Value<bool> autoConfirm;
+  final Value<String?> pooledAccountIds;
   final Value<String?> lastPaid;
   final Value<int> rowid;
   const InterestRulesCompanion({
@@ -7955,6 +8005,7 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
     this.capMinor = const Value.absent(),
     this.incomeCategoryId = const Value.absent(),
     this.autoConfirm = const Value.absent(),
+    this.pooledAccountIds = const Value.absent(),
     this.lastPaid = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -7979,6 +8030,7 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
     this.capMinor = const Value.absent(),
     this.incomeCategoryId = const Value.absent(),
     this.autoConfirm = const Value.absent(),
+    this.pooledAccountIds = const Value.absent(),
     this.lastPaid = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -8009,6 +8061,7 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
     Expression<int>? capMinor,
     Expression<String>? incomeCategoryId,
     Expression<bool>? autoConfirm,
+    Expression<String>? pooledAccountIds,
     Expression<String>? lastPaid,
     Expression<int>? rowid,
   }) {
@@ -8033,6 +8086,7 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
       if (capMinor != null) 'cap_minor': capMinor,
       if (incomeCategoryId != null) 'income_category_id': incomeCategoryId,
       if (autoConfirm != null) 'auto_confirm': autoConfirm,
+      if (pooledAccountIds != null) 'pooled_account_ids': pooledAccountIds,
       if (lastPaid != null) 'last_paid': lastPaid,
       if (rowid != null) 'rowid': rowid,
     });
@@ -8059,6 +8113,7 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
     Value<int?>? capMinor,
     Value<String?>? incomeCategoryId,
     Value<bool>? autoConfirm,
+    Value<String?>? pooledAccountIds,
     Value<String?>? lastPaid,
     Value<int>? rowid,
   }) {
@@ -8083,6 +8138,7 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
       capMinor: capMinor ?? this.capMinor,
       incomeCategoryId: incomeCategoryId ?? this.incomeCategoryId,
       autoConfirm: autoConfirm ?? this.autoConfirm,
+      pooledAccountIds: pooledAccountIds ?? this.pooledAccountIds,
       lastPaid: lastPaid ?? this.lastPaid,
       rowid: rowid ?? this.rowid,
     );
@@ -8151,6 +8207,9 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
     if (autoConfirm.present) {
       map['auto_confirm'] = Variable<bool>(autoConfirm.value);
     }
+    if (pooledAccountIds.present) {
+      map['pooled_account_ids'] = Variable<String>(pooledAccountIds.value);
+    }
     if (lastPaid.present) {
       map['last_paid'] = Variable<String>(lastPaid.value);
     }
@@ -8183,6 +8242,7 @@ class InterestRulesCompanion extends UpdateCompanion<InterestRule> {
           ..write('capMinor: $capMinor, ')
           ..write('incomeCategoryId: $incomeCategoryId, ')
           ..write('autoConfirm: $autoConfirm, ')
+          ..write('pooledAccountIds: $pooledAccountIds, ')
           ..write('lastPaid: $lastPaid, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -18670,6 +18730,7 @@ typedef $$InterestRulesTableCreateCompanionBuilder =
       Value<int?> capMinor,
       Value<String?> incomeCategoryId,
       Value<bool> autoConfirm,
+      Value<String?> pooledAccountIds,
       Value<String?> lastPaid,
       Value<int> rowid,
     });
@@ -18695,6 +18756,7 @@ typedef $$InterestRulesTableUpdateCompanionBuilder =
       Value<int?> capMinor,
       Value<String?> incomeCategoryId,
       Value<bool> autoConfirm,
+      Value<String?> pooledAccountIds,
       Value<String?> lastPaid,
       Value<int> rowid,
     });
@@ -18805,6 +18867,11 @@ class $$InterestRulesTableFilterComposer
 
   ColumnFilters<bool> get autoConfirm => $composableBuilder(
     column: $table.autoConfirm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pooledAccountIds => $composableBuilder(
+    column: $table.pooledAccountIds,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18923,6 +18990,11 @@ class $$InterestRulesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get pooledAccountIds => $composableBuilder(
+    column: $table.pooledAccountIds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get lastPaid => $composableBuilder(
     column: $table.lastPaid,
     builder: (column) => ColumnOrderings(column),
@@ -19004,6 +19076,11 @@ class $$InterestRulesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get pooledAccountIds => $composableBuilder(
+    column: $table.pooledAccountIds,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get lastPaid =>
       $composableBuilder(column: $table.lastPaid, builder: (column) => column);
 }
@@ -19059,6 +19136,7 @@ class $$InterestRulesTableTableManager
                 Value<int?> capMinor = const Value.absent(),
                 Value<String?> incomeCategoryId = const Value.absent(),
                 Value<bool> autoConfirm = const Value.absent(),
+                Value<String?> pooledAccountIds = const Value.absent(),
                 Value<String?> lastPaid = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => InterestRulesCompanion(
@@ -19082,6 +19160,7 @@ class $$InterestRulesTableTableManager
                 capMinor: capMinor,
                 incomeCategoryId: incomeCategoryId,
                 autoConfirm: autoConfirm,
+                pooledAccountIds: pooledAccountIds,
                 lastPaid: lastPaid,
                 rowid: rowid,
               ),
@@ -19107,6 +19186,7 @@ class $$InterestRulesTableTableManager
                 Value<int?> capMinor = const Value.absent(),
                 Value<String?> incomeCategoryId = const Value.absent(),
                 Value<bool> autoConfirm = const Value.absent(),
+                Value<String?> pooledAccountIds = const Value.absent(),
                 Value<String?> lastPaid = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => InterestRulesCompanion.insert(
@@ -19130,6 +19210,7 @@ class $$InterestRulesTableTableManager
                 capMinor: capMinor,
                 incomeCategoryId: incomeCategoryId,
                 autoConfirm: autoConfirm,
+                pooledAccountIds: pooledAccountIds,
                 lastPaid: lastPaid,
                 rowid: rowid,
               ),

@@ -1,0 +1,10 @@
+# Vigila la petición de actualización que deja el servidor (desde el panel) y lanza tupucash-update.service.
+[Unit]
+Description=TupuCash: actualización pedida desde el panel
+
+[Path]
+PathExists=/var/lib/tupucash/update-request
+Unit=tupucash-update.service
+
+[Install]
+WantedBy=multi-user.target

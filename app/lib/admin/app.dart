@@ -4,6 +4,7 @@ import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'admin_strings.dart';
 import 'client.dart';
+import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart';
 import 'pages.dart';
 
 /// Panel de administración del servidor (Flutter web), con el mismo aspecto que la app.
@@ -27,6 +28,7 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.client.onUnauthorized = () {
       if (user == null) return;
+      if (htmlLogin) return goToLogin();
       setState(() => user = null);
       final ctx = _nav.currentContext;
       if (ctx != null) _messenger.currentState?.showSnackBar(notice(AdminS.of(ctx).sessionExpired, kind: NoticeKind.warning));
@@ -51,6 +53,7 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
     } catch (_) {
       user = null;
     }
+    if (user == null && htmlLogin) return goToLogin();
     if (mounted) setState(() => checking = false);
   }
 
@@ -79,6 +82,7 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
                     try {
                       await widget.client.post('logout');
                     } catch (_) {}
+                    if (htmlLogin) return goToLogin();
                     setState(() => user = null);
                   },
                 ),

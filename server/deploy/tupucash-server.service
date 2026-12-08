@@ -10,6 +10,8 @@ Type=simple
 User=tupucash
 Group=tupucash
 EnvironmentFile=-/etc/tupucash/server.env
+# Con tupucash-update.path/.service instalados, el panel puede pedir que se actualice (ver install.sh).
+Environment=TUPUCASH_SELF_UPDATE=1
 ExecStart=/opt/tupucash/bin/tupucash_server serve --data /var/lib/tupucash
 Restart=on-failure
 RestartSec=5

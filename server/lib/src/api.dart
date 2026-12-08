@@ -5,7 +5,9 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import 'package:tupucash_core/tupucash_core.dart';
 
+import 'admin_api.dart' show IpAllow;
 import 'auth.dart';
+import 'limits.dart';
 import 'log.dart';
 import 'settings.dart';
 import 'store.dart';
@@ -42,7 +44,25 @@ class Api {
 
   /// Tope de cambios por petición.
   static const maxBatch = 1000;
-  static const maxBody = 32 * 1024 * 1024;
+
+  /// Tope de una fila (en JSON): ninguna fila de la app se acerca; evita que alguien llene la base con filas enormes.
+  static const maxRowBytes = 64 * 1024;
+
+  /// Tope de lo que se baja en una petición (aprox.): con más, se pide en varias.
+  static const maxPullBytes = 16 * 1024 * 1024;
+
+  /// Huchas que puede crear (ser propietario) una cuenta, y sesiones abiertas a la vez: al pasar, se cierra la más vieja.
+  static const maxOwnedJars = 200, maxDevices = 50;
+
+  /// Contraseñas en un hilo aparte y como mucho dos a la vez.
+  late final Passwords passwords = Passwords(hasher);
+
+  /// Altas por IP (con el registro abierto) y cambios de contraseña por cuenta: pocos por hora.
+  final LoginLimiter signupLimiter = LoginLimiter(maxFailures: 10, window: const Duration(hours: 1));
+
+  /// Desde dónde se puede crear la primera cuenta (administrador): solo la red de casa, para que nadie de fuera se
+  /// adelante con un servidor recién instalado y expuesto a internet.
+  final IpAllow setupAllow;
 
   /// [openRegistration]: fijado al arrancar (línea de órdenes o entorno); sin él, lo decide el ajuste del panel.
   Api(this.store,
@@ -51,8 +71,10 @@ class Api {
       bool? openRegistration,
       ServerSettings? settings,
       ServerLog? log,
+      IpAllow? setupAllow,
       DateTime Function()? now})
       : limiter = limiter ?? LoginLimiter(),
+        setupAllow = setupAllow ?? IpAllow.parse('private'),
         settings = settings ??
             ServerSettings(store, fixed: {if (openRegistration != null) 'registration': openRegistration ? '1' : '0'}),
         log = log ?? ServerLog(level: LogLevel.off),
@@ -86,7 +108,12 @@ class Api {
       ..get('/api/admin/users', _authed(_admin(_listUsers)))
       ..post('/api/admin/users', _authed(_admin(_createUser)))
       ..patch('/api/admin/users/<id>', (Request q, String id) => _authed(_admin((q, s) => _editUser(q, s, id)))(q));
-    return const Pipeline().addMiddleware(_access).addMiddleware(_errors).addMiddleware(_headers).addHandler(r.call);
+    return const Pipeline()
+        .addMiddleware(maxInFlight(256))
+        .addMiddleware(_access)
+        .addMiddleware(_errors)
+        .addMiddleware(_headers)
+        .addHandler(r.call);
   }
 
   // ───────────── Infraestructura ─────────────
@@ -116,6 +143,10 @@ class Api {
           return _json({'error': 'bad_request', 'message': e.message}, 400);
         } on TypeError {
           return _json({'error': 'bad_request'}, 400);
+        } catch (e) {
+          // Sin detalles hacia fuera.
+          stderr.writeln('Error atendiendo ${q.method} /${q.url.path}: $e');
+          return _json({'error': 'internal'}, 500);
         }
       };
 
@@ -131,23 +162,9 @@ class Api {
   static Response _json(Object body, [int status = 200]) =>
       Response(status, body: jsonEncode(body), headers: {'content-type': 'application/json; charset=utf-8'});
 
-  static Future<Map<String, dynamic>> _body(Request q) async {
-    final len = q.contentLength;
-    if (len != null && len > maxBody) throw const ApiError(413, 'too_large');
-    final bytes = <int>[];
-    await for (final chunk in q.read()) {
-      bytes.addAll(chunk);
-      if (bytes.length > maxBody) throw const ApiError(413, 'too_large');
-    }
-    if (bytes.isEmpty) return {};
-    var raw = bytes;
-    if ((q.headers['content-encoding'] ?? '').toLowerCase() == 'gzip') {
-      raw = [];
-      await for (final chunk in Stream.value(bytes).transform(gzip.decoder)) {
-        raw.addAll(chunk);
-        if (raw.length > maxBody * 4) throw const ApiError(413, 'too_large');
-      }
-    }
+  static Future<Map<String, dynamic>> _body(Request q, [BodyLimit limit = BodyLimit.normal]) async {
+    final raw = await readBody(q, limit);
+    if (raw.isEmpty) return {};
     final v = jsonDecode(utf8.decode(raw));
     if (v is! Map<String, dynamic>) throw const FormatException('Se esperaba un objeto JSON');
     return v;
@@ -158,7 +175,7 @@ class Api {
 
   Handler _authed(Future<Response> Function(Request, _Session) f) => (q) async {
         final h = q.headers['authorization'] ?? '';
-        if (!h.startsWith('Bearer ')) throw const ApiError(401, 'unauthorized');
+        if (!h.startsWith('Bearer ') || h.length > 200) throw const ApiError(401, 'unauthorized');
         final found = store.deviceByToken(tokenHash(h.substring(7).trim()));
         if (found == null) throw const ApiError(401, 'unauthorized');
         store.touchDevice(found.$1.id);
@@ -214,6 +231,9 @@ class Api {
 
   Map<String, Object?> _session(User u, String deviceName, String platform) {
     final token = newToken(), id = newId();
+    while (store.activeDevices(u.id) >= maxDevices) {
+      store.revokeOldestDevice(u.id);
+    }
     store.addDevice(id, u.id, tokenHash(token), deviceName, platform);
     return {'token': token, 'deviceId': id, 'user': u.toJson()};
   }
@@ -229,11 +249,17 @@ class Api {
 
   /// La primera cuenta (administrador), solo mientras el servidor no tiene ninguna.
   Future<Response> _setup(Request q) async {
-    final b = await _body(q);
+    if (store.userCount() > 0) throw const ApiError(409, 'already_setup');
+    final info = q.context['shelf.io.connection_info'] as HttpConnectionInfo?;
+    if (info != null && !setupAllow.allows(info.remoteAddress)) {
+      throw const ApiError(403, 'setup_local_only',
+          'La primera cuenta se crea desde la red de casa (o con «tupucash-server user add <nombre> --admin»)');
+    }
+    final b = await _body(q, BodyLimit.public);
     final u = _str(b, 'username', max: 64), p = _str(b, 'password', max: 1024);
     _checkUsername(u);
     _checkPassword(p);
-    final hash = hasher.hash(p);
+    final hash = await passwords.hash(p);
     final user = store.transaction(() {
       if (store.userCount() > 0) throw const ApiError(409, 'already_setup');
       final id = newId();
@@ -246,15 +272,24 @@ class Api {
 
   /// Darse de alta: con el registro abierto o con un código de invitación de alta (que puede traer una hucha).
   Future<Response> _register(Request q) async {
-    final b = await _body(q);
+    final ipKey = ['signup:${_ip(q)}'];
+    if (signupLimiter.blocked(ipKey) || limiter.blocked(['ip:${_ip(q)}'])) {
+      throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera un rato');
+    }
+    final b = await _body(q, BodyLimit.public);
     final code = _str(b, 'invite', max: 40, required: false);
     final invite = code.isEmpty ? null : store.validInvite(code);
-    if (code.isNotEmpty && (invite == null || invite.kind != 'signup')) throw const ApiError(403, 'bad_invite');
+    if (code.isNotEmpty && (invite == null || invite.kind != 'signup')) {
+      // Probar códigos cuenta como intento fallido de entrar.
+      limiter.fail(['ip:${_ip(q)}']);
+      throw const ApiError(403, 'bad_invite');
+    }
     if (invite == null && !openRegistration) throw const ApiError(403, 'registration_closed');
     final u = _str(b, 'username', max: 64), p = _str(b, 'password', max: 1024);
     _checkUsername(u);
     _checkPassword(p);
-    final hash = hasher.hash(p);
+    signupLimiter.fail(ipKey);
+    final hash = await passwords.hash(p);
     final id = newId();
     store.transaction(() {
       if (store.userByName(u) != null) throw const ApiError(409, 'username_taken');
@@ -272,7 +307,7 @@ class Api {
   }
 
   Future<Response> _login(Request q) async {
-    final b = await _body(q);
+    final b = await _body(q, BodyLimit.public);
     final u = _str(b, 'username', max: 64), p = _str(b, 'password', max: 1024);
     final keys = ['u:${u.toLowerCase()}', 'ip:${_ip(q)}'];
     if (limiter.blocked(keys)) {
@@ -282,7 +317,7 @@ class Api {
     final user = store.userByName(u);
     final hash = user == null ? null : store.passwordHashOf(user.id);
     // Sin usuario también se calcula un hash, para no delatar qué usuarios existen por el tiempo de respuesta.
-    final ok = hash != null ? hasher.verify(p, hash) : (hasher.verify(p, _dummy), false).$2;
+    final ok = hash != null ? await passwords.verify(p, hash) : (await passwords.verify(p, await _dummy), false).$2;
     if (!ok || user == null || user.disabledAt != null) {
       limiter.fail(keys);
       _note(q).parts.add('acceso fallido ip=${_ip(q)}');
@@ -298,7 +333,7 @@ class Api {
     return _json(session);
   }
 
-  late final String _dummy = hasher.hash('tupucash-dummy-password');
+  late final Future<String> _dummy = passwords.hash('tupucash-dummy-password');
 
   // ───────────── Con sesión ─────────────
 
@@ -421,9 +456,9 @@ class Api {
 
   /// Usar un código para entrar en una hucha (ya con sesión).
   Future<Response> _redeem(Request q, _Session s) async {
-    final b = await _body(q);
     final keys = ['inv:${s.user.id}', 'ip:${_ip(q)}'];
     if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    final b = await _body(q);
     final invite = store.validInvite(_str(b, 'code', max: 40));
     if (invite == null || invite.jarId == null) {
       limiter.fail(keys);
@@ -441,12 +476,22 @@ class Api {
     return _json({'jarId': jar, 'role': store.roleIn(jar, s.user.id).role, 'name': store.jarName(jar)});
   }
 
+  /// Cambiar la contraseña: con la actual (con tope de intentos, por si alguien tiene el móvil) y cerrando las sesiones
+  /// de los demás dispositivos.
   Future<Response> _password(Request q, _Session s) async {
-    final b = await _body(q);
+    final keys = ['pw:${s.user.id}'];
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    final b = await _body(q, BodyLimit.public);
     final old = _str(b, 'old', max: 1024), neu = _str(b, 'new', max: 1024);
-    if (!hasher.verify(old, store.passwordHashOf(s.user.id)!)) throw const ApiError(403, 'bad_credentials');
+    if (!await passwords.verify(old, store.passwordHashOf(s.user.id)!)) {
+      limiter.fail(keys);
+      throw const ApiError(403, 'bad_credentials');
+    }
+    limiter.success(keys);
     _checkPassword(neu);
-    store.setPassword(s.user.id, hasher.hash(neu));
+    store.setPassword(s.user.id, await passwords.hash(neu));
+    store.revokeSessionsOf(s.user.id, exceptDevice: s.device.id);
+    _note(q).parts.add('contraseña cambiada; cerradas las demás sesiones');
     return _json({'ok': true});
   }
 
@@ -465,13 +510,22 @@ class Api {
 
   /// Sube cambios: cada fila se fusiona campo a campo con la del servidor y, si cambia, recibe un `seq` nuevo.
   Future<Response> _push(Request q, _Session s) async {
-    final b = await _body(q);
+    final b = await _body(q, BodyLimit.sync);
     _checkProtocol(b);
     final raw = b['changes'];
     if (raw is! List) throw const FormatException('Falta «changes»');
     if (raw.length > maxBatch) throw const ApiError(413, 'too_many_changes', 'Máximo $maxBatch cambios por envío');
-    final changes = [for (final c in raw) SyncChange.fromJson((c as Map).cast<String, dynamic>())];
     final rejected = <SyncRejection>[];
+    final changes = <SyncChange>[];
+    for (final c in raw) {
+      final m = (c as Map).cast<String, dynamic>();
+      final change = SyncChange.fromJson(m);
+      if (jsonEncode(m).length > maxRowBytes) {
+        rejected.add(SyncRejection(change.table, change.id, 'too_large'));
+        continue;
+      }
+      changes.add(change);
+    }
     var accepted = 0, changed = 0;
     final limit = now().add(maxClockAhead).millisecondsSinceEpoch;
     final perTable = <String, int>{};
@@ -525,6 +579,7 @@ class Api {
     if (r.role == null) {
       // Una hucha que nadie ha subido aún pasa a ser de quien sube su propia fila de `jars`.
       if (!r.exists && c.table == 'jars' && c.id == jar) {
+        if (jar.length > 128 || store.ownedJars(userId) >= maxOwnedJars) return 'quota';
         store.addMember(jar, userId, 'owner');
         return null;
       }
@@ -535,7 +590,7 @@ class Api {
 
   /// Baja lo nuevo de cada alcance al que tiene acceso, desde el cursor que trae el dispositivo.
   Future<Response> _pull(Request q, _Session s) async {
-    final b = await _body(q);
+    final b = await _body(q, BodyLimit.sync);
     _checkProtocol(b);
     final cursors = <String, int>{
       for (final e in ((b['cursors'] as Map?) ?? const {}).entries) e.key as String: (e.value as num).toInt(),
@@ -544,22 +599,20 @@ class Api {
     final scopes = [Scope.user(s.user.id), for (final j in store.jarsOf(s.user.id)) Scope.jar(j.jarId)];
     final out = <SyncChange>[];
     final next = <String, int>{};
-    var more = false;
+    var more = false, bytes = 0;
     for (final sc in scopes) {
       final since = cursors[sc] ?? 0;
       final room = limit - out.length;
-      if (room <= 0) {
+      if (room <= 0 || bytes >= maxPullBytes) {
         more = true;
         next[sc] = since;
         continue;
       }
-      final got = store.changesSince(sc, since, room + 1);
-      if (got.length > room) {
-        more = true;
-        got.removeLast();
-      }
-      out.addAll(got);
-      next[sc] = got.isEmpty ? since : got.last.seq!;
+      final page = store.changesPage(sc, since, room, maxPullBytes - bytes);
+      if (page.more) more = true;
+      bytes += page.bytes;
+      out.addAll(page.changes);
+      next[sc] = page.changes.isEmpty ? since : page.changes.last.seq!;
     }
     final note = _note(q)..parts.add('bajada: ${out.length} filas de ${scopes.length} alcances${more ? ', hay más' : ''}');
     if (log.isDebug && out.isNotEmpty) {
@@ -585,7 +638,7 @@ class Api {
 
   /// Una app manda su registro de depuración (anónimo) cuando hay errores, para verlo desde el servidor.
   Future<Response> _postLogs(Request q, _Session s) async {
-    final b = await _body(q);
+    final b = await _body(q, BodyLimit.sync);
     final raw = b['lines'];
     if (raw is! List || raw.isEmpty) throw const ApiError(400, 'bad_request', 'Faltan las líneas');
     if (raw.length > maxLogLines) throw const ApiError(413, 'too_large');
@@ -617,7 +670,7 @@ class Api {
     _checkPassword(p);
     if (store.userByName(u) != null) throw const ApiError(409, 'username_taken');
     final id = newId();
-    store.addUser(id, u, hasher.hash(p), admin: b['isAdmin'] == true, displayName: _str(b, 'displayName', max: 80, required: false));
+    store.addUser(id, u, await passwords.hash(p), admin: b['isAdmin'] == true, displayName: _str(b, 'displayName', max: 80, required: false));
     return _json({'user': store.userById(id)!.toJson()}, 201);
   }
 
@@ -627,7 +680,9 @@ class Api {
     if (u == null) throw const ApiError(404, 'not_found');
     if (b['password'] is String) {
       _checkPassword(b['password'] as String);
-      store.setPassword(id, hasher.hash(b['password'] as String));
+      store.setPassword(id, await passwords.hash(b['password'] as String));
+      // Contraseña nueva: fuera las sesiones abiertas con la anterior (salvo este dispositivo, si es la propia).
+      store.revokeSessionsOf(id, exceptDevice: id == s.user.id ? s.device.id : null);
     }
     if (b['disabled'] is bool) {
       if (id == s.user.id) throw const ApiError(400, 'self', 'No puedes desactivar tu propia cuenta');

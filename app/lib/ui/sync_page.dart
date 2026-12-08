@@ -342,6 +342,8 @@ class _Connected extends ConsumerWidget {
     final Uri base;
     try {
       base = parseServerAddress(text);
+    } on InsecureAddress {
+      return say(s.syncInsecureAddress);
     } on FormatException {
       return say(s.syncBadAddress);
     }
@@ -449,6 +451,9 @@ class _ConnectState extends ConsumerState<_Connect> {
     final Uri base;
     try {
       base = parseServerAddress(_address.text);
+    } on InsecureAddress {
+      setState(() => error = s.syncInsecureAddress);
+      return;
     } on FormatException {
       setState(() => error = s.syncBadAddress);
       return;
@@ -629,7 +634,14 @@ class _ConnectState extends ConsumerState<_Connect> {
                 TextField(
                   controller: _invite,
                   textCapitalization: TextCapitalization.characters,
-                  decoration: InputDecoration(labelText: p.registration ? s.inviteOptional : s.inviteRequired),
+                  keyboardType: TextInputType.visiblePassword,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  inputFormatters: [InviteCodeFormatter()],
+                  decoration: InputDecoration(
+                    labelText: p.registration ? s.inviteOptional : s.inviteRequired,
+                    hintText: InviteCodeFormatter.hint,
+                  ),
                 ),
               ],
               ?err,
@@ -670,7 +682,14 @@ class _Spinner extends StatelessWidget {
 Future<void> redeemInvite(BuildContext context, WidgetRef ref) async {
   final s = context.s;
   final messenger = ScaffoldMessenger.of(context);
-  final code = await askText(context, title: s.haveCode, hint: s.codeLabel);
+  final code = await askText(context,
+      title: s.haveCode,
+      label: s.codeLabel,
+      hint: InviteCodeFormatter.hint,
+      ok: s.joinWithCode,
+      formatters: [InviteCodeFormatter()],
+      capitalization: TextCapitalization.characters,
+      keyboard: TextInputType.visiblePassword);
   if (code == null || code.trim().isEmpty) return;
   final session = ref.read(syncProvider).session;
   if (session == null) return;

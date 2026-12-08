@@ -107,6 +107,13 @@ extension SyncStrings on S {
         'weak_password' => _t('La contraseña necesita al menos 8 caracteres.', 'The password needs at least 8 characters.'),
         'registration_closed' => _t('Este servidor no permite crear cuentas: pídesela a quien lo administra.',
             "This server doesn't allow sign-ups: ask its admin for an account."),
+        'insecure' => _t('Solo se admiten conexiones cifradas (https). Vuelve a conectar con la dirección https del servidor.',
+            'Only encrypted connections (https) are allowed. Connect again with the server\'s https address.'),
+        'setup_local_only' => _t('La cuenta de administrador se crea desde la red de casa (o en el servidor con «tupucash-server user add»).',
+            'The admin account is created from the home network (or on the server with “tupucash-server user add”).'),
+        'busy' => _t('El servidor está ocupado. Prueba en un momento.', 'The server is busy. Try again in a moment.'),
+        'too_large' => _t('Demasiados datos de una vez para el servidor.', 'Too much data at once for the server.'),
+        'quota' => _t('Has llegado al máximo de huchas de tu cuenta en este servidor.', "You've reached your account's jar limit on this server."),
         'already_setup' => _t('El servidor ya tiene administrador: inicia sesión.', 'The server already has an admin: sign in.'),
         'no_such_user' => _t('No hay ningún usuario con ese nombre en el servidor.', 'There is no user with that name on the server.'),
         'already_member' => _t('Ya está en la hucha.', 'They are already in the jar.'),
@@ -165,7 +172,8 @@ extension SyncStrings on S {
       'You are the owner: make another member the owner before leaving.');
   String get haveCode => _t('Tengo un código de invitación', 'I have an invite code');
   String get haveCodeSub => _t('Para entrar en una hucha que alguien te comparte', 'To join a jar someone shares with you');
-  String get codeLabel => _t('Código (8 letras y números)', 'Code (8 letters and digits)');
+  String get joinWithCode => _t('Entrar', 'Join');
+  String get codeLabel => _t('Código de invitación', 'Invite code');
   String joinedJar(String n) => _t('Ya estás en «$n»', 'You joined “$n”');
   String get inviteOptional => _t('Código de invitación (si te han dado uno)', 'Invite code (if you were given one)');
   String get inviteRequired => _t('Código de invitación', 'Invite code');
@@ -235,5 +243,8 @@ extension SyncStrings on S {
           'ni importes, ni notas, ni nombres, ni la dirección del servidor.',
       "If something goes wrong, send this log. It's anonymous: only timings, row counts and error codes; "
           'no amounts, notes, names or server address.');
+  String get syncInsecureAddress => _t(
+      'Sin cifrar (http) no: la contraseña y tus datos irían a la vista de cualquiera en la red. Usa la dirección https del servidor.',
+      'Not unencrypted (http): your password and data would be visible to anyone on the network. Use the server\'s https address.');
   String get syncBadAddress => _t('Esa dirección no es válida.', "That address isn't valid.");
 }

@@ -4,10 +4,11 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/digests/sha256.dart';
 
+import 'net.dart';
 import 'repository.dart';
 
 /// Versión de esta compilación (la misma que `pubspec.yaml`; un test comprueba que coinciden).
-const appVersion = '0.9.6';
+const appVersion = '0.9.7';
 
 /// Repositorio público donde se publican las versiones (GitHub Releases con las APK).
 const updateRepo = 'v4lv3rd3/TupuCash';
@@ -119,7 +120,7 @@ class Updates {
       req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
       final res = await req.close().timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return null;
-      return (jsonDecode(await res.transform(utf8.decoder).join()) as Map).cast<String, dynamic>();
+      return (jsonDecode(await readCapped(res, max: 2 * 1024 * 1024)) as Map).cast<String, dynamic>();
     } catch (_) {
       return null;
     } finally {
@@ -177,7 +178,7 @@ class Updates {
       req.headers.set(HttpHeaders.userAgentHeader, 'TupuCash');
       final res = await req.close().timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return null;
-      return parseSha256Sums(await res.transform(utf8.decoder).join())[apk.name];
+      return parseSha256Sums(await readCapped(res, max: 64 * 1024))[apk.name];
     } catch (_) {
       return null;
     } finally {
@@ -199,9 +200,16 @@ class Updates {
       final total = apk.size > 0 ? apk.size : res.contentLength;
       final sink = file.openWrite();
       var got = 0;
+      // Tope: el tamaño anunciado (o 300 MB si no se sabe). Nada de llenar el móvil con una descarga sin fin.
+      final cap = apk.size > 0 ? apk.size : 300 * 1024 * 1024;
       await for (final chunk in res) {
-        sink.add(chunk);
         got += chunk.length;
+        if (got > cap) {
+          await sink.close();
+          await file.delete();
+          throw const UpdateIntegrityException('size');
+        }
+        sink.add(chunk);
         if (total > 0) onProgress?.call(got / total);
       }
       await sink.close();

@@ -113,9 +113,15 @@ extension TxnExtras on Repository {
   /// Carpeta de adjuntos dentro de [base] (la de documentos de la app).
   static Directory attachmentsDir(Directory base) => Directory('${base.path}/attachments');
 
+  /// Fichero de un adjunto. El id y el nombre vienen de los datos (que pueden llegar de otro miembro de una hucha
+  /// compartida o de una copia): solo se usan si son nombres normales; si no, un nombre seguro derivado del id. Así
+  /// nunca se lee, escribe ni borra nada fuera de la carpeta de adjuntos.
   static File attachmentFile(Directory base, Attachment a) {
-    final ext = a.filename.contains('.') ? a.filename.substring(a.filename.lastIndexOf('.')) : '';
-    return File('${attachmentsDir(base).path}/${a.id}$ext');
+    final dot = a.filename.lastIndexOf('.');
+    final rawExt = dot < 0 ? '' : a.filename.substring(dot);
+    final ext = RegExp(r'^\.[A-Za-z0-9]{1,10}$').hasMatch(rawExt) ? rawExt : '';
+    final id = RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(a.id) ? a.id : 'x${a.id.hashCode.toUnsigned(32).toRadixString(16)}';
+    return File('${attachmentsDir(base).path}/$id$ext');
   }
 
   /// Copia [src] a la carpeta de la app y lo enlaza al movimiento.

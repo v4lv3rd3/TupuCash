@@ -229,6 +229,18 @@ class Recurring {
     if (exists != null) return;
     final daily = await _dailyBalances(acc, from, payDate, includePendingYields: r.compound);
     if (daily.isEmpty) return;
+    // Remuneración compartida: se suman, día a día, los saldos de las otras cuentas que en el banco son la misma
+    // (de la misma hucha y moneda).
+    for (final id in r.pooled) {
+      final other = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(id) & a.deletedAt.isNull() & a.jarId.equals(acc.jarId) & a.currency.equals(acc.currency)))
+          .getSingleOrNull();
+      if (other == null) continue;
+      final more = await _dailyBalances(other, from, payDate, includePendingYields: r.compound);
+      for (var i = 0; i < daily.length && i < more.length; i++) {
+        daily[i] += more[i];
+      }
+    }
     var base = r.basis == 'end' ? daily.last : (daily.reduce((a, b) => a + b) / daily.length).round();
     if (r.capMinor != null) base = math.min(base, r.capMinor!);
     if (base <= 0) return;

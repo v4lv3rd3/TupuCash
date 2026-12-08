@@ -41,7 +41,8 @@ void main() {
           ('GET', 'users') => {
               'users': [
                 {'id': 'u1', 'username': 'ana', 'displayName': 'Ana', 'isAdmin': true, 'disabled': false, 'lastSeenAt': now,
-                  'devices': [{'id': 'd1', 'name': 'Pixel 8', 'platform': 'android', 'createdAt': now, 'lastSeenAt': now, 'revoked': false}],
+                  'devices': [{'id': 'd1', 'name': 'OnePlus CPH2663', 'platform': 'android', 'createdAt': now, 'lastSeenAt': now, 'revoked': false},
+                    {'id': 'd2', 'name': 'Galaxy Tab S9 Ultra', 'platform': 'android', 'createdAt': now, 'lastSeenAt': now, 'revoked': true}],
                   'jars': [{'id': 'J1', 'name': 'Casa', 'role': 'owner'}]},
                 {'id': 'u2', 'username': 'luis.garcia.martinez', 'displayName': 'Luis García Martínez', 'isAdmin': false, 'disabled': true,
                   'lastSeenAt': now, 'devices': [], 'jars': []},
@@ -91,7 +92,13 @@ void main() {
                 'backup_keep': {'value': '14', 'fromEnv': true},
                 'backup_hour': {'value': '3', 'fromEnv': false},
                 'invite_days': {'value': '7', 'fromEnv': false},
+                'update_check': {'value': '1', 'fromEnv': false},
               },
+            },
+          ('GET', 'update') || ('POST', 'update/check') => {
+              'current': '0.9.7', 'latest': '0.9.8', 'available': true, 'notes': '## TupuCash 0.9.8\n\n- Novedad uno',
+              'url': 'https://github.com/x/releases/tag/v0.9.8', 'checkedAt': now, 'error': null, 'enabled': true,
+              'selfUpdate': true, 'docker': false, 'status': null, 'pending': false,
             },
           ('GET', 'audit') => {
               'audit': [
@@ -164,6 +171,24 @@ void main() {
         await settle();
         await shot(section.toLowerCase());
       }
+      // Detalle de un usuario: los dispositivos con su nombre entero en una línea (no letra a letra en el móvil).
+      if (!wide) {
+        await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));
+        await settle();
+      }
+      await tester.tap(find.text('Usuarios').last);
+      await settle();
+      await tester.tap(find.textContaining('Ana (ana)').first);
+      await settle();
+      await tester.ensureVisible(find.text('OnePlus CPH2663'));
+      await settle();
+      final nameSize = tester.getSize(find.text('OnePlus CPH2663'));
+      expect(nameSize.height, lessThan(30 * text), reason: 'el nombre del dispositivo cabe en una línea');
+      expect(find.text('Cerrar sesión'), findsOneWidget, reason: 'solo el que sigue conectado');
+      await shot('usuario');
+      await tester.tap(find.text('Cerrar'));
+      await settle();
+
       // Detalle de una hucha (miembros y acciones).
       if (!wide) {
         await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));

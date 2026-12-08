@@ -80,7 +80,7 @@ class AdminS {
   String get changeUsername => _('Cambiar usuario', 'Change username');
   String get resetPassword => _('Cambiar contraseña', 'Change password');
   String get newPassword => _('Contraseña nueva (mínimo 8)', 'New password (at least 8)');
-  String get passwordChanged => _('Contraseña cambiada. Sus dispositivos siguen conectados.', 'Password changed. Their devices stay connected.');
+  String get passwordChanged => _('Contraseña cambiada. Se han cerrado sus sesiones abiertas.', 'Password changed. Their open sessions were closed.');
   String lastSeen(String when) => _('Última conexión: $when', 'Last seen: $when');
   String devicesCount(int n) => n == 1 ? _('1 dispositivo', '1 device') : _('$n dispositivos', '$n devices');
   String jarsCount(int n) => n == 1 ? _('1 hucha', '1 jar') : _('$n huchas', '$n jars');
@@ -204,6 +204,31 @@ class AdminS {
   String get inviteDays => _('Días que vale una invitación', 'Days an invite is valid');
   String get fixedByEnv => _('Fijado por el entorno del servidor', 'Set by the server environment');
   String get fromEnvNote => _('Valor inicial de server.env: lo que cambies aquí manda', 'Starting value from server.env: what you change here wins');
+  String get updates => _('Actualizaciones', 'Updates');
+  String updateAvailable(String v) => _('Hay una versión nueva: $v', 'A new version is available: $v');
+  String upToDate(String v) => _('Versión $v · es la última', 'Version $v · up to date');
+  String currentVersion(String v) => _('Versión $v', 'Version $v');
+  String checkedAt(String w) => _('Comprobado: $w', 'Checked: $w');
+  String get checkFailed => _('No se ha podido comprobar (sin conexión con GitHub)', "Couldn't check (no connection to GitHub)");
+  String get checkNow => _('Buscar ahora', 'Check now');
+  String get whatsNew => _('Novedades', "What's new");
+  String get updateNow => _('Actualizar ahora', 'Update now');
+  String updateQ(String v) => _('¿Actualizar a la $v?', 'Update to $v?');
+  String get updateBody => _(
+      'El servidor descarga la versión nueva, comprueba que está firmada por el proyecto y se reinstala. Se reinicia '
+          'unos segundos: las apps se vuelven a conectar solas.',
+      'The server downloads the new version, checks it is signed by the project and reinstalls itself. It restarts for '
+          'a few seconds: the apps reconnect on their own.');
+  String updating(String v) => _('Actualizando a la $v…', 'Updating to $v…');
+  String get updatingSub => _('El panel se recargará solo cuando termine.', 'The panel will reload when it finishes.');
+  String updateFailed(String m) => _('No se ha podido actualizar: $m', "Couldn't update: $m");
+  String get updateDocker => _('Con Docker: actualiza el código y ejecuta docker compose up -d --build.',
+      'With Docker: update the code and run docker compose up -d --build.');
+  String get updateManual => _('Descarga el paquete y ejecuta sudo ./install.sh (instala también el botón de actualizar).',
+      'Download the package and run sudo ./install.sh (it also installs the update button).');
+  String get updateCheck => _('Buscar versiones nuevas', 'Check for new versions');
+  String get updateCheckSub => _('Una vez al día, en la lista pública de versiones de GitHub. No envía nada tuyo.',
+      'Once a day, on the public list of versions on GitHub. Nothing of yours is sent.');
   String get compact => _('Compactar la base de datos', 'Compact the database');
   String compactSub(String x) => _('Recupera el espacio que queda libre al borrar ($x ahora)', 'Frees the space left after deleting ($x now)');
   String compacted(String x) => _('Base compactada: $x recuperados', 'Database compacted: $x freed');
@@ -232,6 +257,7 @@ class AdminS {
         'backup.restore' => _('Recupera una copia', 'Restores a backup'),
         'logs.delete' => _('Borra errores', 'Deletes errors'),
         'settings' => _('Cambia la configuración', 'Changes settings'),
+        'server.update' => _('Actualiza el servidor', 'Updates the server'),
         'db.compact' => _('Compacta la base', 'Compacts the database'),
         _ => a,
       };
