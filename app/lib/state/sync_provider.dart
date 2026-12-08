@@ -15,6 +15,7 @@ import '../sync/sync_api.dart';
 import '../sync/sync_db.dart';
 import '../sync/sync_engine.dart';
 import 'providers.dart';
+import 'sharing.dart';
 
 /// Estado de la sincronización para la UI.
 class SyncStatus {
@@ -101,6 +102,7 @@ class SyncController extends Notifier<SyncStatus> {
     }
     await markAppActive(true);
     await _sdb.install();
+    await _sdb.setMeta('author', session.userId);
     final last = int.tryParse(await _sdb.meta('lastSync') ?? '');
     state = SyncStatus(
         session: session, background: bg, lastSync: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last), pending: await _sdb.pendingCount());
@@ -133,6 +135,15 @@ class SyncController extends Notifier<SyncStatus> {
   }
 
   /// Vuelta de sincronización (si ya hay una en marcha, se encadena otra al terminar).
+  /// Tu rol y los miembros de cada hucha (para solo lectura, autoría y la pantalla de miembros).
+  Future<void> refreshAccess([SyncApi? api]) async {
+    try {
+      final a = api ?? (await state.session!.reachableApi()).api;
+      final me = await a.me();
+      await ref.read(jarAccessProvider.notifier).update(me['jars'] as List? ?? const []);
+    } catch (_) {}
+  }
+
   /// Errores nuevos del registro al servidor tras sincronizar. Un servidor antiguo, sin esta función, no lo recibe.
   Future<void> _reportErrors(SyncApi api, Map<String, String> prefs, {bool all = false}) async {
     try {
@@ -205,6 +216,14 @@ class SyncController extends Notifier<SyncStatus> {
       }
       state = state.copyWith(running: false, lastSync: DateTime.now(), clearError: true, pending: pending);
       unawaited(_reportErrors(api, prefs));
+      unawaited(refreshAccess(api));
+      if (rep.lostJars.isNotEmpty) {
+        DebugLog.add('sync', 'd=${session.node} huchas quitadas de aquí (sin acceso): ${rep.lostJars.length}');
+        // Si era la única, se crea una hucha nueva vacía (la app siempre necesita una) y se abre.
+        final repo = ref.read(repositoryProvider);
+        if ((await repo.watchJars().first).isEmpty) await repo.ensureDefaultJar(prefs['locale'] == 'en' ? 'en' : 'es');
+        await ref.read(settingsProvider.notifier).reloadFromPrefs();
+      }
       return rep;
     } on SyncError catch (e) {
       DebugLog.add('sync', 'd=$node error ${e.code}${e.status > 0 ? ' (HTTP ${e.status})' : ''} · ${sw.elapsedMilliseconds} ms');
@@ -223,6 +242,7 @@ class SyncController extends Notifier<SyncStatus> {
     final sdb = _sdb;
     await sdb.uninstall(); // restos de otra sesión
     await sdb.install();
+    await sdb.setMeta('author', session.userId);
     if (mode == FirstSync.upload) await sdb.enqueueAll();
     if (mode == FirstSync.replace) {
       // Copia de lo que había, por si acaso (en la carpeta de copias automáticas: se puede recuperar desde la app).
@@ -289,6 +309,7 @@ class SyncController extends Notifier<SyncStatus> {
     if (await f.exists()) await f.delete();
     DebugLog.add('sync', 'd=${session?.node ?? '-'} desconectado');
     await _sdb.uninstall();
+    ref.read(jarAccessProvider.notifier).clear();
     await scheduleBackgroundSync(BgSync.off).catchError((Object _) {});
     await markAppActive(false);
     state = SyncStatus(background: state.background);

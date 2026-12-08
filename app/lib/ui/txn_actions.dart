@@ -7,7 +7,9 @@ import '../core/money.dart';
 import '../data/repository.dart';
 import '../data/txn_extras.dart';
 import '../l10n/strings.dart';
+import '../l10n/sync_strings.dart';
 import '../state/providers.dart';
+import '../state/sharing.dart';
 import 'quick_entry.dart';
 import 'theme.dart';
 import 'txn_pages.dart';
@@ -53,7 +55,7 @@ EntryDraft draftFrom(TxnView v, {bool edit = false}) {
 Future<void> duplicateTxn(BuildContext context, TxnView v) async {
   final s = context.s;
   if (!canDuplicate(v)) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.cantDuplicate)));
+    ScaffoldMessenger.of(context).showSnackBar(notice(s.cantDuplicate, kind: NoticeKind.warning));
     return;
   }
   await QuickEntryPage.open(context, draft: draftFrom(v));
@@ -98,9 +100,9 @@ Future<bool> deleteTxnConfirmed(BuildContext context, WidgetRef ref, TxnView v) 
   await repo.deleteTxn(v.txn.id);
   HapticFeedback.mediumImpact();
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(s.deleted),
-      persist: false,
+    ScaffoldMessenger.of(context).showSnackBar(notice(
+      s.deleted,
+      kind: NoticeKind.success,
       duration: const Duration(seconds: 5),
       action: SnackBarAction(label: s.undo, onPressed: () => repo.restoreTxn(v.txn.id)),
     ));
@@ -111,15 +113,18 @@ Future<bool> deleteTxnConfirmed(BuildContext context, WidgetRef ref, TxnView v) 
 /// Hoja de acciones al tocar un movimiento.
 Future<void> showTxnActions(BuildContext context, WidgetRef ref, TxnView v) async {
   final s = context.s;
-  final r = await showOptionsSheet<String>(context, title: _label(s, v), options: [
-    if (canDuplicate(v)) (label: s.edit, sub: s.editHint, trailing: null, value: 'edit', selected: false),
-    if (canDuplicate(v)) (label: s.duplicate, sub: s.duplicateHint, trailing: null, value: 'dup', selected: false),
+  // En una hucha compartida de solo lectura solo se ven los adjuntos; y quién lo apuntó, si fue otro.
+  final edit = ref.read(canEditJarProvider);
+  final author = authorName(ref.read(currentJarAccessProvider), ref.read(myUserIdProvider), v.txn.createdBy);
+  final r = await showOptionsSheet<String>(context, title: author == null ? _label(s, v) : '${_label(s, v)} · ${s.addedBy(author)}', options: [
+    if (edit && canDuplicate(v)) (label: s.edit, sub: s.editHint, trailing: null, value: 'edit', selected: false),
+    if (edit && canDuplicate(v)) (label: s.duplicate, sub: s.duplicateHint, trailing: null, value: 'dup', selected: false),
     (label: s.viewAttachments, sub: null, trailing: null, value: 'files', selected: false),
-    if (v.account?.reconcileEnabled == true && v.txn.status == 'paid')
+    if (edit && v.account?.reconcileEnabled == true && v.txn.status == 'paid')
       v.lines.any((l) => l.accountId == v.account!.id && l.cleared)
           ? (label: s.unmarkReconciled, sub: null, trailing: null, value: 'unclear', selected: false)
           : (label: s.markReconciled, sub: null, trailing: null, value: 'clear', selected: false),
-    (label: s.delete, sub: null, trailing: null, value: 'delete', selected: false),
+    if (edit) (label: s.delete, sub: null, trailing: null, value: 'delete', selected: false),
   ], icons: const {
     'edit': Icons.edit_rounded,
     'dup': Icons.content_copy_rounded,
@@ -163,6 +168,8 @@ class SwipeableTxnTile extends ConsumerWidget {
             if (align == Alignment.centerLeft) Text(label, style: T.tx(14, FontWeight.w800, fg)),
           ]),
         );
+    // Solo lectura: sin deslizar para duplicar ni borrar.
+    if (!ref.watch(canEditJarProvider)) return TxnTile(v, onTap: () => showTxnActions(context, ref, v));
     return Dismissible(
       key: ValueKey('swipe-${v.txn.id}'),
       direction: canDuplicate(v) ? DismissDirection.horizontal : DismissDirection.endToStart,

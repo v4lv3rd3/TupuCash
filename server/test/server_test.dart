@@ -350,10 +350,11 @@ void main() {
   test('servidor real con certificado propio: la huella coincide y el login funciona', () async {
     final dir = Directory.systemTemp.createTempSync('tupu-srv');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final s = await startServer(ServerConfig(dataDir: dir.path, port: 0, bind: '127.0.0.1'));
+    final s = await startServer(ServerConfig(dataDir: dir.path, port: 0, bind: '127.0.0.1', adminPort: 0));
     addTearDown(() async {
       s.backups.cancel();
       await s.http.close(force: true);
+      await s.admin?.close(force: true);
       s.store.close();
     });
     String? seen;
@@ -369,6 +370,16 @@ void main() {
     expect(seen, s.fingerprint);
     // El certificado sobrevive a un reinicio (la app lo tiene fijado).
     expect(loadOrCreateSelfSigned(dir.path).fingerprint, s.fingerprint);
+    // El panel, en su propio puerto (mismo certificado); su API no existe en el puerto de sincronización.
+    expect(s.admin, isNotNull);
+    expect(s.admin!.port, isNot(s.http.port));
+    final page = await (await client.getUrl(Uri.parse('https://127.0.0.1:${s.admin!.port}/'))).close();
+    expect(page.statusCode, 200);
+    expect(page.headers.value('content-security-policy'), contains("frame-ancestors 'none'"));
+    await page.drain<void>();
+    final api = await (await client.getUrl(Uri.parse('https://127.0.0.1:${s.http.port}/admin/api/summary'))).close();
+    expect(api.statusCode, 404);
+    await api.drain<void>();
     client.close(force: true);
   });
 }

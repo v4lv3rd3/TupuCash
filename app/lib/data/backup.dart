@@ -24,7 +24,8 @@ bool isPortableSetting(String key) =>
       'autoBackupHours', 'extBackupDays', 'csvPresets', 'jar', 'tutorialDone', 'qeDrafts', 'qeSwipe',
     }.contains(key) ||
     key.startsWith('lastAccount:') ||
-    key.startsWith('defaultAccount:');
+    key.startsWith('defaultAccount:') ||
+    key.startsWith('jarColor:');
 
 /// Lo que trae una copia: versión del esquema, huchas y movimientos.
 typedef BackupInfo = ({int schema, int jars, int txns});

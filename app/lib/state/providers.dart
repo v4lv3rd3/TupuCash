@@ -10,6 +10,7 @@ import '../data/investments.dart';
 import '../data/price_source.dart';
 import '../data/repository.dart';
 import '../data/updates.dart';
+import 'sharing.dart' show jarAccessProvider;
 
 /// Se sobreescribe en `main()` con el repositorio real.
 final repositoryProvider = Provider<Repository>((ref) => throw UnimplementedError('repositoryProvider'));
@@ -58,7 +59,10 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setAccent(String v) async {
     state = state.copyWith(accent: v);
     await _repo.setPref('accent', v);
-    await _repo.setJarColor(state.jarId, jarColorIndexOf(v));
+    // En una hucha compartida, el color es solo tuyo (los demás la siguen viendo con el suyo).
+    final shared = ref.read(jarAccessProvider)[state.jarId]?.shared ?? false;
+    await _repo.setJarColor(state.jarId, jarColorIndexOf(v), shared: shared);
+    ref.read(personalJarColorsProvider.notifier).put(state.jarId, jarColorIndexOf(v));
   }
 
   Future<void> setTheme(String v) async {
@@ -334,3 +338,27 @@ final categoryUsageProvider =
 
 final budgetProvider =
     StreamProvider<List<BudgetItem>>((ref) => ref.watch(repositoryProvider).watchBudget(ref.watch(currentJarIdProvider)));
+
+/// Tus colores por hucha (`jarColor:<hucha>`): se leen una vez y se actualizan al cambiarlos.
+class PersonalJarColors extends Notifier<Map<String, int>> {
+  bool _touched = false;
+
+  @override
+  Map<String, int> build() {
+    ref.read(repositoryProvider).readPrefs().then((p) {
+      if (_touched || !ref.mounted) return;
+      state = {
+        for (final e in p.entries)
+          if (e.key.startsWith('jarColor:') && int.tryParse(e.value) != null) e.key.substring(9): int.parse(e.value),
+      };
+    }).catchError((Object _) {});
+    return const {};
+  }
+
+  void put(String jarId, int color) {
+    _touched = true;
+    state = {...state, jarId: color};
+  }
+}
+
+final personalJarColorsProvider = NotifierProvider<PersonalJarColors, Map<String, int>>(PersonalJarColors.new);

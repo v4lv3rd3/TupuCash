@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tupucash/core/ids.dart';
 import 'package:tupucash/data/db.dart';
 import 'package:tupucash/data/debts.dart';
 import 'package:tupucash/data/repository.dart';
 import 'package:tupucash/main.dart';
 import 'package:tupucash/state/providers.dart';
+import 'package:tupucash/state/sharing.dart';
 import 'package:tupucash/ui/quick_entry.dart';
 
 /// Entrada rápida: modo Deuda, deslizar para cambiar de tipo, minimizar como borrador y sus ajustes.
@@ -221,6 +223,53 @@ void main() {
     expect(find.text('Banco'), findsOneWidget);
     expect(find.text('Llega a'), findsOneWidget);
 
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => db.close());
+  });
+
+  testWidgets('hucha compartida de solo lectura: sin «+», con aviso, sin apuntar ni editar, y la autoría a la vista',
+      (tester) async {
+    await tester.runAsync(() async {
+      db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
+      repo = Repository(db);
+      jarId = await repo.ensureDefaultJar('es');
+      await repo.setPref('tutorialDone', '1');
+      final acc = await (db.select(db.accounts)..where((a) => a.name.equals('Banco'))).getSingle();
+      final cat = (await db.select(db.categories).get()).firstWhere((x) => x.kind == 'expense').id;
+      final id = await repo.addIncomeExpense(jarId: jarId, kind: 'expense', accountId: acc.id, currency: 'EUR', split: [(cat, 1200)],
+          date: dateKey(DateTime.now()), note: 'Compra de Luis');
+      await (db.update(db.txns)..where((x) => x.id.equals(id))).write(const TxnsCompanion(createdBy: Value('u-luis')));
+    });
+    await start(tester, fresh: false);
+    final c = ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
+    c.read(jarAccessProvider.notifier).update([
+      {
+        'id': jarId,
+        'role': 'viewer',
+        'members': [
+          {'userId': 'u-ana', 'username': 'ana', 'displayName': 'Ana', 'role': 'owner'},
+          {'userId': 'u-luis', 'username': 'luis', 'displayName': 'Luis', 'role': 'editor'},
+        ],
+      },
+    ]);
+    await settle(tester);
+    expect(find.byTooltip('Apuntar movimiento'), findsNothing);
+    expect(find.textContaining('Solo lectura'), findsOneWidget);
+    expect(find.textContaining('por Luis'), findsOneWidget, reason: 'quién lo apuntó');
+    // El menú del movimiento: sin editar, duplicar ni borrar.
+    await tap(tester, find.text('Compra de Luis'));
+    expect(find.text('Editar'), findsNothing);
+    expect(find.text('Borrar'), findsNothing);
+    expect(find.textContaining('Apuntado por Luis'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+
+    // Pasa a editor: vuelve el «+».
+    c.read(jarAccessProvider.notifier).update([
+      {'id': jarId, 'role': 'editor', 'members': const []},
+    ]);
+    await settle(tester);
+    expect(find.byTooltip('Apuntar movimiento'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => db.close());
   });

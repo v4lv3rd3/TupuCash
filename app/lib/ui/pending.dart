@@ -134,9 +134,9 @@ Future<void> confirmYield(BuildContext context, WidgetRef ref, TxnView v, {int? 
   HapticFeedback.mediumImpact();
   await repo.confirmPending(v.txn.id, date: chosen, amountMinor: amountMinor);
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(s.recorded(s.shortDate(parseDateKey(chosen)))),
-      persist: false,
+    ScaffoldMessenger.of(context).showSnackBar(notice(
+      s.recorded(s.shortDate(parseDateKey(chosen))),
+      kind: NoticeKind.success,
       duration: const Duration(seconds: 5),
       action: SnackBarAction(
         label: s.undo,

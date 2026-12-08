@@ -33,7 +33,8 @@ class FlakyApi extends SyncApi {
   }
 
   @override
-  Future<({List<SyncChange> changes, Map<String, int> cursors, bool more, String? epoch})> pull(Map<String, int> cursors, {int limit = 1000}) {
+  Future<({List<SyncChange> changes, Map<String, int> cursors, bool more, String? epoch, List<String>? scopes})> pull(Map<String, int> cursors,
+      {int limit = 1000}) {
     _maybeFail('pull');
     return super.pull(cursors, limit: limit);
   }
@@ -70,12 +71,12 @@ class Device {
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late Directory dir;
-  late ({HttpServer http, String? fingerprint, srv.Store store, srv.Backups backups}) server;
+  late ({HttpServer http, HttpServer? admin, String? fingerprint, srv.Store store, srv.Backups backups}) server;
   late Uri base;
 
   setUp(() async {
     dir = Directory.systemTemp.createTempSync('tupu-sync');
-    server = await srv.startServer(srv.ServerConfig(dataDir: dir.path, port: 0, bind: '127.0.0.1'));
+    server = await srv.startServer(srv.ServerConfig(dataDir: dir.path, port: 0, bind: '127.0.0.1', adminAllow: 'off'));
     base = parseServerAddress('127.0.0.1:${server.http.port}');
   });
   tearDown(() async {
@@ -174,7 +175,11 @@ void main() {
     await b.sync();
 
     // A renombra el lunes (sin conexión); B lo renombra el martes y sincroniza; A se conecta el miércoles.
-    final monday = DateTime(2026, 12, 7).millisecondsSinceEpoch, tuesday = DateTime(2026, 12, 8).millisecondsSinceEpoch;
+    // Momentos relativos a ahora (siempre después de crear la cuenta): con fechas fijas la prueba dependía del día.
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    final monday = DateTime.now().millisecondsSinceEpoch;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    final tuesday = DateTime.now().millisecondsSinceEpoch;
     await a.db.customStatement('UPDATE accounts SET name = ?, updated_at = ? WHERE id = ?', ['Lunes', monday, acc]);
     await b.db.customStatement('UPDATE accounts SET name = ?, updated_at = ? WHERE id = ?', ['Martes', tuesday, acc]);
     await b.sync();
@@ -378,7 +383,7 @@ void main() {
     await server.http.close(force: true);
     server.store.close();
     srv.restoreBackup(dir.path, copy);
-    server = await srv.startServer(srv.ServerConfig(dataDir: dir.path, port: port, bind: '127.0.0.1'));
+    server = await srv.startServer(srv.ServerConfig(dataDir: dir.path, port: port, bind: '127.0.0.1', adminAllow: 'off'));
     expect(server.store.row(Scope.jar(jar), 'transactions', t), isNull, reason: 'la copia es de antes del gasto');
 
     final r = await b.sync();
@@ -400,7 +405,7 @@ void main() {
     final (a, b, jar, acc, cat) = await twoDevices();
     // Otro servidor distinto (otros datos), también funcionando.
     final d2 = Directory.systemTemp.createTempSync('tupu-otro');
-    final other = await srv.startServer(srv.ServerConfig(dataDir: d2.path, port: 0, bind: '127.0.0.1'));
+    final other = await srv.startServer(srv.ServerConfig(dataDir: d2.path, port: 0, bind: '127.0.0.1', adminAllow: 'off'));
     addTearDown(() async {
       other.backups.cancel();
       await other.http.close(force: true);
@@ -500,7 +505,7 @@ void main() {
 
   test('servidor sin cifrar (http, detrás de un proxy o en casa)', () async {
     final d = Directory.systemTemp.createTempSync('tupu-http');
-    final plain = await srv.startServer(srv.ServerConfig(dataDir: d.path, port: 0, bind: '127.0.0.1', tls: srv.TlsMode.off));
+    final plain = await srv.startServer(srv.ServerConfig(dataDir: d.path, port: 0, bind: '127.0.0.1', tls: srv.TlsMode.off, adminAllow: 'off'));
     addTearDown(() async {
       plain.backups.cancel();
       await plain.http.close(force: true);
@@ -540,5 +545,72 @@ void main() {
     expect(await sendErrorReport(a.session.api(), {...prefs, sendLogsPref: '0'}, setPref, all: true), greaterThan(0));
     expect(server.store.clientLogDevices().single['reports'], 2);
     await a.db.close();
+  });
+
+  test('huchas compartidas: lector (lo que cambie se deshace), editor, y al sacarle desaparece solo esa hucha', () async {
+    // Ana, con su hucha «Casa» subida.
+    final a = Device();
+    final casa = await a.repo.ensureDefaultJar('es');
+    final acc = await a.repo.createAccount(jarId: casa, name: 'Banco', group: 'available', currency: 'EUR', openingMinor: 0, locale: 'es');
+    final cat = (await a.db.select(a.db.categories).get()).firstWhere((c) => c.kind == 'expense').id;
+    await a.repo.addIncomeExpense(jarId: casa, kind: 'expense', accountId: acc, currency: 'EUR', split: [(cat, 500)], date: '2026-12-01', note: 'pan');
+    await login(a, setup: true);
+    await a.sdb.enqueueAll();
+    await a.sync();
+    final anaApi = a.session.api();
+    await anaApi.call('POST', '/api/admin/users', {'username': 'luis', 'password': 'contraseña2'});
+
+    // Luis, con su propia hucha, entra como lector.
+    final l = Device();
+    final suya = await l.repo.ensureDefaultJar('es');
+    final probe = await SyncApi.probe(base);
+    final r = await SyncApi(base, pin: probe.fingerprint).login('luis', 'contraseña2', 'test');
+    l.session = SyncSession.fromLogin(base, probe.fingerprint, r, serverId: probe.serverId);
+    await l.sdb.install();
+    await l.sdb.enqueueAll();
+    await l.sync();
+    final luisId = (await l.session.api().me())['user']['id'] as String;
+    await anaApi.call('POST', '/api/jars/$casa/members', {'username': 'luis', 'role': 'viewer'});
+    await l.sync();
+    expect(await l.count("SELECT COUNT(*) FROM transactions WHERE jar_id = '$casa'"), 1, reason: 'le baja la hucha compartida');
+
+    // Como lector, lo que apunte en esa hucha se rechaza y se deshace aquí (no se queda pendiente para siempre).
+    final lCat = (await l.db.select(l.db.categories).get()).firstWhere((c) => c.kind == 'expense' && c.jarId == casa).id;
+    await l.repo.addIncomeExpense(jarId: casa, kind: 'expense', accountId: acc, currency: 'EUR', split: [(lCat, 900)], date: '2026-12-02', note: 'no');
+    var rep = await l.sync();
+    expect(rep.reverted, greaterThan(0));
+    expect(await l.count("SELECT COUNT(*) FROM transactions WHERE jar_id = '$casa'"), 1);
+    expect(await l.sdb.pendingCount(), 0);
+
+    // Editor: ya puede, y Ana lo ve.
+    await anaApi.call('PATCH', '/api/jars/$casa/members/$luisId', {'role': 'editor'});
+    await l.repo.addIncomeExpense(jarId: casa, kind: 'expense', accountId: acc, currency: 'EUR', split: [(lCat, 700)], date: '2026-12-03', note: 'luz');
+    rep = await l.sync();
+    expect(rep.rejected, 0);
+    await a.sync();
+    expect(await a.count("SELECT COUNT(*) FROM transactions WHERE jar_id = '$casa' AND note = 'luz'"), 1);
+
+    // Ana le saca: en su móvil desaparece «Casa» entera y su propia hucha sigue intacta.
+    await anaApi.call('DELETE', '/api/jars/$casa/members/$luisId');
+    rep = await l.sync();
+    expect(rep.lostJars, [casa]);
+    expect(await l.count("SELECT COUNT(*) FROM jars WHERE id = '$casa'"), 0);
+    for (final table in ['transactions', 'accounts', 'categories']) {
+      expect(await l.count("SELECT COUNT(*) FROM $table WHERE jar_id = '$casa'"), 0, reason: table);
+    }
+    expect(await l.count("SELECT COUNT(*) FROM jars WHERE id = '$suya'"), 1);
+    expect(await l.count("SELECT COUNT(*) FROM sync_shadow WHERE json_extract(data, '\$.jar_id') = '$casa'"), 0);
+    expect(await l.sdb.pendingCount(), 0, reason: 'quitarla no sube borrados');
+    await a.sync();
+    expect(await a.count("SELECT COUNT(*) FROM transactions WHERE jar_id = '$casa'"), 2, reason: 'en el servidor y en Ana sigue todo');
+
+    // Le vuelve a invitar (con un código): le baja la hucha entera otra vez, no solo lo nuevo.
+    final code = (await anaApi.call('POST', '/api/invites', {'kind': 'jar', 'jarId': casa, 'role': 'editor'}))['code'] as String;
+    await l.session.api().call('POST', '/api/invites/redeem', {'code': code});
+    await l.sync();
+    expect(await l.count("SELECT COUNT(*) FROM transactions WHERE jar_id = '$casa'"), 2, reason: 'vuelve a tenerlo todo');
+    expect(await l.count("SELECT COUNT(*) FROM jars WHERE id = '$casa'"), 1);
+    await a.db.close();
+    await l.db.close();
   });
 }

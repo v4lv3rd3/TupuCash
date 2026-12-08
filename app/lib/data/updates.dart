@@ -7,7 +7,7 @@ import 'package:pointycastle/digests/sha256.dart';
 import 'repository.dart';
 
 /// Versión de esta compilación (la misma que `pubspec.yaml`; un test comprueba que coinciden).
-const appVersion = '0.9.4';
+const appVersion = '0.9.6';
 
 /// Repositorio público donde se publican las versiones (GitHub Releases con las APK).
 const updateRepo = 'v4lv3rd3/TupuCash';

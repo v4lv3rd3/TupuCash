@@ -4,6 +4,7 @@ import 'package:tupucash_core/tupucash_core.dart' show syncProtocolVersion;
 
 import '../l10n/strings.dart';
 import '../l10n/sync_strings.dart';
+import '../state/providers.dart';
 import '../state/sync_provider.dart';
 import '../sync/background.dart';
 import '../sync/sync_api.dart';
@@ -41,7 +42,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       draftBg = null;
       draftAddresses = null;
     });
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.optionsSaved), duration: const Duration(seconds: 2)));
+    ScaffoldMessenger.of(context).showSnackBar(notice(context.s.optionsSaved, kind: NoticeKind.success, duration: const Duration(seconds: 2)));
   }
 
   void _discard() => setState(() {
@@ -176,6 +177,18 @@ class _Connected extends ConsumerWidget {
       ),
       const SizedBox(height: 12),
       Text(s.syncWhat, style: T.tx(12, FontWeight.w500, T.textDim)),
+      const SizedBox(height: 16),
+      // Entrar en una hucha que alguien te comparte.
+      Panel(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: ListTile(
+          leading: Icon(Icons.confirmation_number_rounded, color: context.accent.light),
+          title: Text(s.haveCode, style: T.tx(15, FontWeight.w700, T.text)),
+          subtitle: Text(s.haveCodeSub, style: T.tx(12, FontWeight.w500, T.textDim)),
+          trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
+          onTap: () => redeemInvite(context, ref),
+        ),
+      ),
       const SizedBox(height: 16),
       // Opciones plegadas: con la app cerrada y direcciones del servidor; se aplican al guardar.
       Panel(
@@ -322,7 +335,8 @@ class _Connected extends ConsumerWidget {
   Future<void> _addAddress(BuildContext context, SyncSession session) async {
     final s = context.s;
     final messenger = ScaffoldMessenger.of(context);
-    void say(String t) => messenger.showSnackBar(SnackBar(content: Text(t), duration: const Duration(seconds: 4)));
+    // Lo que no se ha podido añadir (dirección mal escrita, repetida, inaccesible u de otro servidor).
+    void say(String t) => messenger.showSnackBar(notice(t, kind: NoticeKind.warning));
     final text = await askText(context, title: s.addressAdd, hint: s.syncAddressHint);
     if (text == null || text.isEmpty || !context.mounted) return;
     final Uri base;
@@ -397,6 +411,7 @@ class _ConnectState extends ConsumerState<_Connect> {
   final _address = TextEditingController(), _user = TextEditingController(), _pass = TextEditingController(), _pass2 = TextEditingController();
   _Step step = _Step.address;
   bool busy = false, register = false;
+  final _invite = TextEditingController();
   String? error;
   ServerProbe? probe;
   String? pin;
@@ -406,6 +421,7 @@ class _ConnectState extends ConsumerState<_Connect> {
     for (final c in [_address, _user, _pass, _pass2]) {
       c.dispose();
     }
+    _invite.dispose();
     super.dispose();
   }
 
@@ -490,7 +506,7 @@ class _ConnectState extends ConsumerState<_Connect> {
       final r = p.needsSetup
           ? await api.setup(user, _pass.text, name)
           : register
-              ? await api.register(user, _pass.text, name)
+              ? await api.register(user, _pass.text, name, invite: _invite.text.trim())
               : await api.login(user, _pass.text, name);
       final session = SyncSession.fromLogin(p.base, pin, r, serverId: p.serverId);
       final me = await session.api().me();
@@ -512,7 +528,7 @@ class _ConnectState extends ConsumerState<_Connect> {
       if (!mounted) return;
       setState(() => step = _Step.working);
       final rep = await ctrl.connect(session, mode);
-      if (mounted && rep != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.syncDone)));
+      if (mounted && rep != null) ScaffoldMessenger.of(context).showSnackBar(notice(s.syncDone, kind: NoticeKind.success));
     } on SyncError catch (e) {
       if (mounted) setState(() => error = s.syncError(e));
     } finally {
@@ -607,10 +623,20 @@ class _ConnectState extends ConsumerState<_Connect> {
                   decoration: InputDecoration(labelText: s.syncPassword2),
                   onSubmitted: (_) => _login(),
                 ),
+              // Alta con código de invitación (obligatorio si el servidor no tiene el registro abierto).
+              if (register && !p.needsSetup) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _invite,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: InputDecoration(labelText: p.registration ? s.inviteOptional : s.inviteRequired),
+                ),
+              ],
               ?err,
               const SizedBox(height: 16),
               FilledButton(onPressed: busy ? null : _login, child: busy ? const _Spinner() : Text(creating ? s.syncCreate : s.syncEnter)),
-              if (!p.needsSetup && p.registration)
+              // Crear cuenta: con el registro abierto o con un código de invitación.
+              if (!p.needsSetup)
                 TextButton(
                   onPressed: () => setState(() {
                     register = !register;
@@ -638,4 +664,27 @@ class _Spinner extends StatelessWidget {
   const _Spinner();
   @override
   Widget build(BuildContext context) => const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4));
+}
+
+/// «Tengo un código»: entrar en una hucha compartida con un código de invitación; después se baja y se abre.
+Future<void> redeemInvite(BuildContext context, WidgetRef ref) async {
+  final s = context.s;
+  final messenger = ScaffoldMessenger.of(context);
+  final code = await askText(context, title: s.haveCode, hint: s.codeLabel);
+  if (code == null || code.trim().isEmpty) return;
+  final session = ref.read(syncProvider).session;
+  if (session == null) return;
+  try {
+    final (:api, url: _) = await session.reachableApi();
+    final r = await api.call('POST', '/api/invites/redeem', {'code': code.trim()});
+    final ctrl = ref.read(syncProvider.notifier);
+    await ctrl.syncNow();
+    await ctrl.refreshAccess(api);
+    final jarId = r['jarId'] as String;
+    final jars = await ref.read(repositoryProvider).watchJars().first;
+    if (jars.any((j) => j.id == jarId)) await ref.read(settingsProvider.notifier).setJar(jarId);
+    messenger.showSnackBar(notice(s.joinedJar(r['name'] as String? ?? ''), kind: NoticeKind.success));
+  } on SyncError catch (e) {
+    messenger.showSnackBar(notice(s.syncError(e), kind: NoticeKind.error));
+  }
 }

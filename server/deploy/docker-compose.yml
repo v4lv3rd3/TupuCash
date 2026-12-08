@@ -6,10 +6,12 @@ services:
     build:
       context: ../..
       dockerfile: server/deploy/Dockerfile
-    image: tupucash-server:0.9.4
+    image: tupucash-server:0.9.6
     restart: unless-stopped
     ports:
-      - "8443:8443"
+      - "8443:8443" # sincronización (y más adelante el cliente web)
+      # Panel de administración: solo si quieres usarlo desde fuera del ordenador del servidor. Mejor solo en tu red.
+      - "8444:8444"
     volumes:
       - ./data:/data
     environment:
@@ -20,10 +22,12 @@ services:
       # Con «files», monta tus PEM y pon sus rutas:
       # TUPUCASH_TLS_CERT: /data/fullchain.pem
       # TUPUCASH_TLS_KEY: /data/privkey.pem
-      TUPUCASH_REGISTRATION: "false"
-      TUPUCASH_BACKUP_KEEP: "14"
-      # Registro: off | info | debug (sin datos ni nombres; se ve con «docker compose logs»)
-      TUPUCASH_LOG: info
+      # Quién entra al panel: private (red de casa, por defecto), any, off o IPs/rangos (p. ej. 192.168.1.0/24)
+      # TUPUCASH_ADMIN_ALLOW: private
+      # Registro abierto, copias y nivel de registro se cambian desde el panel. Aquí solo el valor inicial:
+      # TUPUCASH_REGISTRATION: "false"
+      # TUPUCASH_BACKUP_KEEP: "14"
+      # TUPUCASH_LOG: info
       # Administrador inicial (solo si aún no hay usuarios). Si no lo pones, se crea desde la app al conectarte.
       # TUPUCASH_ADMIN_USER: admin
       # TUPUCASH_ADMIN_PASSWORD: cambia-esto

@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/debug_log.dart';
+import '../data/db.dart' show Jar;
 import '../data/updates.dart' show appVersion;
 import '../l10n/strings.dart';
 import '../l10n/sync_strings.dart';
 import '../l10n/tutorial_strings.dart';
 import '../state/providers.dart';
+import '../state/sharing.dart';
 import '../state/sync_provider.dart';
 import 'backup_page.dart';
 import 'categories.dart';
@@ -20,6 +22,7 @@ import 'jar_picker.dart';
 import 'options_search.dart';
 import 'quick_entry.dart' show quickEntryOptionsProvider;
 import 'lock.dart';
+import 'members_page.dart';
 import 'reminders_page.dart';
 import 'schedules.dart';
 import 'sync_page.dart';
@@ -40,6 +43,20 @@ Widget moreRow(IconData icon, String label, String? sub, VoidCallback? onTap, {W
       trailing: trailing ?? (onTap == null ? null : Icon(Icons.chevron_right_rounded, color: T.textFaint)),
       onTap: onTap,
     );
+
+/// «Miembros» de la hucha (con servidor): quién está y con qué rol; ahí se comparte.
+class MembersRow extends ConsumerWidget {
+  final Jar jar;
+  const MembersRow({super.key, required this.jar});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.s;
+    final access = ref.watch(jarAccessProvider)[jar.id];
+    return moreRow(Icons.group_rounded, s.members, s.membersSub(access?.members.length ?? 1),
+        () => Navigator.push(context, appPageRoute(builder: (_) => MembersPage(jar: jar))));
+  }
+}
 
 /// «Cuenta predeterminada» de la hucha (en Más y en Ajustes): la que se pone cuando nada indica otra.
 class DefaultAccountRow extends ConsumerWidget {
@@ -121,6 +138,7 @@ class MorePage extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(children: [
               moreRow(Icons.swap_horiz_rounded, s.changeJar, s.yourJars, () => showJarPicker(context, ref)),
+              if (ref.watch(syncProvider).connected) MembersRow(jar: jar),
               const GuideTarget('more.defaultAccount', child: DefaultAccountRow()),
               if (!simple) moreRow(Icons.sell_rounded, s.tagsAndPayees, null, () => push(() => const TagsPayeesPage())),
               if (!simple) GuideTarget('more.import', child: moreRow(Icons.download_rounded, s.importTitle, s.importSub, () => push(() => const ImportPage()))),
@@ -367,6 +385,7 @@ class SettingsPage extends ConsumerWidget {
                 final name = await askText(context, title: s.rename, initial: jar.name);
                 if (name != null && name.isNotEmpty) await repo.renameJar(jar.id, name);
               }),
+              if (ref.watch(syncProvider).connected) MembersRow(jar: jar),
               if (!simple) moreRow(Icons.currency_exchange_rounded, s.currencies, '${s.mainCurrency}: ${jar.baseCurrency}', editRates),
               if (!simple)
                 switchRow(Icons.autorenew_rounded, s.autoRates, s.autoRatesSub, repo.jarSetting(jar, 'autoRates') != false, (v) async {

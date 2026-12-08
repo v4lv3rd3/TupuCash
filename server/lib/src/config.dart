@@ -13,9 +13,17 @@ class ServerConfig {
 
   /// Nombres o IPs que se ponen en el certificado propio (solo informativos: la app comprueba la huella).
   final List<String> tlsNames;
-  final bool openRegistration;
-  final int backupKeep;
-  final LogLevel logLevel;
+  /// Fijados al arrancar (línea de órdenes o entorno). Null: los decide el ajuste del panel (o su valor por defecto).
+  final bool? openRegistration;
+  final int? backupKeep, backupHour;
+  final LogLevel? logLevel;
+
+  /// Panel de administración: puerto, dirección, quién puede entrar (`private`, `any`, `off` o una lista de IPs y
+  /// rangos) y la carpeta con la web del panel.
+  final int adminPort;
+  final String adminBind;
+  final String adminAllow;
+  final String? adminWebDir;
 
   const ServerConfig({
     this.bind = '0.0.0.0',
@@ -25,10 +33,23 @@ class ServerConfig {
     this.certFile,
     this.keyFile,
     this.tlsNames = const ['localhost'],
-    this.openRegistration = false,
-    this.backupKeep = 14,
-    this.logLevel = LogLevel.info,
+    this.openRegistration,
+    this.backupKeep,
+    this.backupHour,
+    this.logLevel,
+    this.adminPort = 8444,
+    this.adminBind = '0.0.0.0',
+    this.adminAllow = 'private',
+    this.adminWebDir,
   });
+
+  /// Lo fijado, para [ServerSettings].
+  Map<String, String> get fixedSettings => {
+        if (openRegistration != null) 'registration': openRegistration! ? '1' : '0',
+        if (backupKeep != null) 'backup_keep': '$backupKeep',
+        if (backupHour != null) 'backup_hour': '$backupHour',
+        if (logLevel != null) 'log': logLevel!.name,
+      };
 
   static String? env(String k) {
     final v = Platform.environment['TUPUCASH_$k'];

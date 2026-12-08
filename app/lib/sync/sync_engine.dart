@@ -150,6 +150,12 @@ class SyncSession {
 /// Resultado de una vuelta de sincronización.
 class SyncReport {
   int pulled = 0, applied = 0, pushed = 0, rejected = 0;
+
+  /// Huchas quitadas de este dispositivo porque ya no tienes acceso (te sacaron o se borraron en el servidor).
+  final List<String> lostJars = [];
+
+  /// Cambios deshechos aquí porque el servidor no los admite (p. ej. en una hucha de solo lectura).
+  int reverted = 0;
   final Set<String> tables = {};
 
   /// Filas bajadas y subidas por tabla (para el registro de depuración).
@@ -208,10 +214,16 @@ class SyncEngine {
     var cursors = <String, int>{
       for (final e in ((jsonDecode(await sdb.meta('cursors') ?? '{}') as Map)).entries) e.key as String: (e.value as num).toInt(),
     };
+    // Una hucha de la que hay marca pero no datos aquí (te sacaron y te han vuelto a invitar, o se quitó de este
+    // dispositivo): se baja entera desde el principio.
+    final synced = await sdb.syncedJarIds();
+    cursors.removeWhere((scope, _) => Scope.isJar(scope) && !synced.contains(Scope.idOf(scope)));
     var first = true;
+    List<String>? scopes;
     while (true) {
       final t0 = DateTime.now().millisecondsSinceEpoch;
       final page = await api.pull(cursors, limit: pageSize);
+      scopes = page.scopes ?? scopes;
       rep.serverMs += DateTime.now().millisecondsSinceEpoch - t0;
       if (first) {
         first = false;
@@ -236,6 +248,21 @@ class SyncEngine {
       progress?.call('pull', rep.pulled);
       cursors = next;
       if (!page.more || page.changes.isEmpty) break;
+    }
+    if (scopes != null) await _dropLostJars(scopes.toSet(), rep);
+  }
+
+  /// Las huchas ya sincronizadas que el servidor ya no te da (te sacaron, o se borró) se quitan de aquí. Las creadas
+  /// aquí que aún no han subido no se tocan (no tienen copia acordada).
+  Future<void> _dropLostJars(Set<String> scopes, SyncReport rep) async {
+    for (final jar in await sdb.syncedJarIds()) {
+      if (jar == practiceJar || scopes.contains(Scope.jar(jar))) continue;
+      await sdb.purgeJar(jar);
+      // Si vuelve a tener acceso, se baja entera otra vez (no desde donde iba).
+      final cursors = (jsonDecode(await sdb.meta('cursors') ?? '{}') as Map)..remove(Scope.jar(jar));
+      await sdb.setMeta('cursors', jsonEncode(cursors));
+      rep.lostJars.add(jar);
+      rep.tables.addAll(sdb.dataTables);
     }
   }
 
@@ -365,8 +392,21 @@ class SyncEngine {
         rep.rejectedBy[r.reason] = (rep.rejectedBy[r.reason] ?? 0) + 1;
       }
       final stmts = <Stmt>[];
+      final reverts = <Stmt>[];
       for (final (e, change, shadow) in send) {
         final reason = bad['${e.table}/${e.id}'];
+        // Sin permiso para cambiarlo (hucha de solo lectura): se deshace aquí, como está en el servidor.
+        if (reason == 'read_only' || reason == 'forbidden') {
+          final local = (await sdb.localRows(e.table, [e.id]))[e.id];
+          final st = shadow == null
+              ? (local == null ? null : ('DELETE FROM "${e.table}" WHERE id = ?', <Object?>[e.id]))
+              : await sdb.localWriteStmt(e.table, e.id, shadow.data, local);
+          if (st != null) {
+            reverts.add(st);
+            rep.reverted++;
+            rep.tables.add(e.table);
+          }
+        }
         // Hora adelantada: el cambio no se pierde, se queda pendiente hasta que se corrija la hora.
         if (reason == 'clock_ahead') {
           rep.clockAhead = true;
@@ -383,6 +423,7 @@ class SyncEngine {
       }
       await sdb.db.transaction(() => sdb.runAll(stmts));
       if (resets.isNotEmpty) await sdb.applying(() => sdb.runAll(resets));
+      if (reverts.isNotEmpty) await sdb.applying(() => sdb.runAll(reverts));
       rep.pushed += send.length - rejected.length;
       rep.rejected += rejected.length;
       // Lo rechazado por la hora se queda en la cola: se reintenta en la próxima vuelta (no en bucle ahora).

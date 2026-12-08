@@ -280,7 +280,7 @@ Future<void> deleteAccountConfirmed(BuildContext context, WidgetRef ref, String 
   if (!context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
   Navigator.of(context).maybePop();
-  messenger.showSnackBar(SnackBar(content: Text(s.accountDeleted)));
+  messenger.showSnackBar(notice(s.accountDeleted, kind: NoticeKind.success));
 }
 
 /// Ajustar saldo: el usuario escribe el saldo real y se crea el ajuste.

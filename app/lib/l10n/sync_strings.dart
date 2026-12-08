@@ -108,9 +108,69 @@ extension SyncStrings on S {
         'registration_closed' => _t('Este servidor no permite crear cuentas: pídesela a quien lo administra.',
             "This server doesn't allow sign-ups: ask its admin for an account."),
         'already_setup' => _t('El servidor ya tiene administrador: inicia sesión.', 'The server already has an admin: sign in.'),
+        'no_such_user' => _t('No hay ningún usuario con ese nombre en el servidor.', 'There is no user with that name on the server.'),
+        'already_member' => _t('Ya está en la hucha.', 'They are already in the jar.'),
+        'owner_cannot_leave' => _t('Eres el propietario: pasa la propiedad a otro miembro antes de salir.',
+            'You are the owner: make another member the owner before leaving.'),
+        'bad_invite' => _t('Ese código no vale: puede que ya se haya usado o haya caducado.', 'That code is not valid: it may have been used or expired.'),
+        'forbidden' => _t('No tienes permiso para eso.', "You don't have permission for that."),
+        'not_found' => _t('Esa hucha no está en el servidor (o ya no tienes acceso).', "That jar isn't on the server (or you no longer have access)."),
         _ => _t('Error de sincronización (${e.code}${e.message == null ? '' : ': ${e.message}'}).',
             'Sync error (${e.code}${e.message == null ? '' : ': ${e.message}'}).'),
       };
+  // ── Huchas compartidas (0.9.5) ──
+  String get readOnly => _t('Solo lectura', 'Read only');
+  String get sharedJar => _t('Compartida', 'Shared');
+  String get readOnlyJar => _t('En esta hucha solo puedes ver: no puedes apuntar ni cambiar nada.',
+      'In this jar you can only look: you can’t add or change anything.');
+  String byAuthor(String n) => _t('por $n', 'by $n');
+  String addedBy(String n) => _t('Apuntado por $n', 'Added by $n');
+  String get members => _t('Miembros', 'Members');
+  String membersSub(int n) => n <= 1 ? _t('Solo tú · compártela con otros', 'Just you · share it with others') : _t('$n personas', '$n people');
+  String get membersNeedServer => _t('Para compartir una hucha, conecta antes con tu servidor (Más → Sincronizar).',
+      'To share a jar, connect to your server first (More → Sync).');
+  String get membersNotUploaded => _t('Esta hucha aún no está en el servidor: sincroniza y vuelve a intentarlo.',
+      'This jar is not on the server yet: sync and try again.');
+  String roleName(String r) => switch (r) { 'owner' => _t('Propietario', 'Owner'), 'viewer' => _t('Solo lectura', 'Read only'), _ => _t('Editor', 'Editor') };
+  String roleSub(String r) => switch (r) {
+        'owner' => _t('Gestiona los miembros y puede borrar la hucha', 'Manages members and can delete the jar'),
+        'viewer' => _t('Solo ve: no apunta ni cambia nada', 'Can only look: adds or changes nothing'),
+        _ => _t('Apunta y edita', 'Adds and edits'),
+      };
+  String get you => _t('tú', 'you');
+  String get inviteByName => _t('Invitar por nombre de usuario', 'Invite by username');
+  String get inviteByNameSub => _t('Alguien que ya tiene usuario en este servidor', 'Someone who already has a user on this server');
+  String get inviteByCode => _t('Crear un código de invitación', 'Create an invite code');
+  String get inviteByCodeSub => _t('Para pasarlo por mensaje: sirve una vez', 'To send in a message: single use');
+  String get chooseRole => _t('¿Qué podrá hacer?', 'What can they do?');
+  String get usernameLabel => _t('Nombre de usuario', 'Username');
+  String memberAdded(String n) => _t('$n ya está en la hucha', '$n is now in the jar');
+  String inviteCodeText(String jar, String code, String until) => _t(
+      'Te invito a la hucha «$jar» en TupuCash. En la app: Más → Sincronizar → «Tengo un código» y escribe $code (vale hasta el $until).',
+      'I’m inviting you to the jar “$jar” on TupuCash. In the app: More → Sync → “I have a code” and type $code (valid until $until).');
+  String get shareCode => _t('Compartir', 'Share');
+  String get changeRoleTitle => _t('Cambiar lo que puede hacer', 'Change what they can do');
+  String get makeOwner => _t('Pasarle la propiedad', 'Make them the owner');
+  String makeOwnerQ(String n) => _t('¿Pasar la hucha a $n?', 'Make $n the owner?');
+  String get makeOwnerBody => _t('Será quien gestione los miembros. Tú seguirás como editor.', 'They will manage the members. You stay as an editor.');
+  String get removeMember => _t('Quitar de la hucha', 'Remove from the jar');
+  String removeMemberQ(String n) => _t('¿Quitar a $n?', 'Remove $n?');
+  String get removeMemberBody => _t('La hucha desaparecerá de sus dispositivos en la próxima sincronización. No se borra nada de la hucha.',
+      'The jar will disappear from their devices on the next sync. Nothing in the jar is deleted.');
+  String get leaveJar => _t('Salir de la hucha', 'Leave the jar');
+  String leaveJarQ(String n) => _t('¿Salir de «$n»?', 'Leave “$n”?');
+  String get leaveJarBody => _t('Desaparecerá de tus dispositivos. Para volver, el propietario tendrá que invitarte otra vez.',
+      'It will disappear from your devices. To come back, the owner will have to invite you again.');
+  String get ownerCantLeave => _t('Eres el propietario: pasa la propiedad a otro miembro antes de salir.',
+      'You are the owner: make another member the owner before leaving.');
+  String get haveCode => _t('Tengo un código de invitación', 'I have an invite code');
+  String get haveCodeSub => _t('Para entrar en una hucha que alguien te comparte', 'To join a jar someone shares with you');
+  String get codeLabel => _t('Código (8 letras y números)', 'Code (8 letters and digits)');
+  String joinedJar(String n) => _t('Ya estás en «$n»', 'You joined “$n”');
+  String get inviteOptional => _t('Código de invitación (si te han dado uno)', 'Invite code (if you were given one)');
+  String get inviteRequired => _t('Código de invitación', 'Invite code');
+  String get done => _t('Hecho', 'Done');
+  String get copy => _t('Copiar', 'Copy');
   String get bgTitle => _t('Con la app cerrada', 'With the app closed');
   String bgOption(String mode) => switch (mode) {
         'pending' => _t('Subir lo pendiente cuando haya red', 'Upload pending changes when online'),

@@ -15,7 +15,8 @@ LogLevel parseLogLevel(String s) => switch (s.toLowerCase()) {
 /// **Nunca** apunta contraseñas, tokens ni el contenido de las filas (importes, notas, nombres), ni nombres de usuario:
 /// usuarios y dispositivos van con un identificador corto, así se puede compartir para depurar.
 class ServerLog {
-  final LogLevel level;
+  /// Se puede cambiar en marcha (desde el panel).
+  LogLevel level;
   final void Function(String line) sink;
   ServerLog({this.level = LogLevel.info, void Function(String line)? sink}) : sink = sink ?? stdout.writeln;
 

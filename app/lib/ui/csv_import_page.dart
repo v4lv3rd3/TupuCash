@@ -259,7 +259,7 @@ class _CsvImportPageState extends ConsumerState<CsvImportPage> {
     await ref.read(repositoryProvider).setPref('csvPresets', jsonEncode(all));
     if (!mounted) return;
     setState(() => preset = name);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.presetSaved)));
+    ScaffoldMessenger.of(context).showSnackBar(notice(s.presetSaved, kind: NoticeKind.success));
   }
 
   Future<void> _import() async {

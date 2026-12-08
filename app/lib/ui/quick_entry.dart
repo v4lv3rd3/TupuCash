@@ -14,7 +14,9 @@ import '../data/investments.dart';
 import '../data/txn_extras.dart';
 import '../data/repository.dart';
 import '../l10n/strings.dart';
+import '../l10n/sync_strings.dart';
 import '../state/providers.dart';
+import '../state/sharing.dart';
 import 'categories.dart';
 import 'entry_details.dart';
 import 'icons.dart';
@@ -66,6 +68,11 @@ class QuickEntryPage extends ConsumerStatefulWidget {
       bool fromSavedDraft = false}) async {
     final messenger = ScaffoldMessenger.of(context);
     final undo = context.s.undo;
+    // Hucha compartida de solo lectura: no se apunta ni se edita.
+    if (!ProviderScope.containerOf(context, listen: false).read(canEditJarProvider)) {
+      messenger.showSnackBar(notice(context.s.readOnlyJar, kind: NoticeKind.warning));
+      return;
+    }
     final result = await Navigator.of(context).push<_Saved>(
       appPageRoute(
         builder: (_) => QuickEntryPage(
@@ -81,12 +88,12 @@ class QuickEntryPage extends ConsumerStatefulWidget {
     );
     if (result == null) return;
     if (result.edited) {
-      messenger.showSnackBar(SnackBar(content: Text(result.label)));
+      messenger.showSnackBar(notice(result.label, kind: NoticeKind.success));
       return;
     }
-    messenger.showSnackBar(SnackBar(
-      content: Text(result.label),
-      persist: false,
+    messenger.showSnackBar(notice(
+      result.label,
+      kind: NoticeKind.success,
       duration: const Duration(seconds: 5),
       action: SnackBarAction(label: undo, onPressed: result.undo),
     ));
@@ -415,7 +422,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
     final to = kind == EntryKind.transfer ? _toAccount(accounts)?.account : null;
     if (kind == EntryKind.transfer && (to == null || to.id == from.id)) {
       setState(() => saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.sameAccount)));
+      ScaffoldMessenger.of(context).showSnackBar(notice(s.sameAccount, kind: NoticeKind.warning));
       return;
     }
     final r = widget.draft?.isEdit == true ? null : repeat;
@@ -427,7 +434,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       final int rest = minor - others.fold<int>(0, (a, p) => a + p.$2);
       if (rest < 0) {
         setState(() => saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.splitTooMuch)));
+        ScaffoldMessenger.of(context).showSnackBar(notice(s.splitTooMuch, kind: NoticeKind.warning));
         return;
       }
       parts = <(String, int)>[(split!.first.$1, rest), ...others].where((p) => p.$2 > 0).toList();
@@ -441,7 +448,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       if (!mounted) return;
       if (done == null) {
         setState(() => saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.noPriceForUnits)));
+        ScaffoldMessenger.of(context).showSnackBar(notice(s.noPriceForUnits, kind: NoticeKind.error));
         return;
       }
       await _applyDetails(jar.id, done.$1);

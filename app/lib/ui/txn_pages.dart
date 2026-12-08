@@ -199,7 +199,7 @@ class TrashPage extends ConsumerWidget {
                       ], icons: const {'restore': Icons.restore_rounded, 'purge': Icons.delete_forever_rounded}, danger: const {'purge'});
                       if (r == 'restore') {
                         await repo.restoreFromTrash(v.txn.id);
-                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.restored)));
+                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(notice(s.restored, kind: NoticeKind.success));
                       } else if (r == 'purge') {
                         await repo.purgeTxn(v.txn.id, attachmentsBase: await attachmentsBase());
                       }

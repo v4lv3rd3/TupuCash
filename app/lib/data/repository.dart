@@ -126,11 +126,20 @@ class Repository {
     return r.read<int>('v');
   }
 
-  Future<void> setJarColor(String jarId, int color) => (db.update(db.jars)..where((j) => j.id.equals(jarId)))
-      .write(JarsCompanion(color: Value(color), updatedAt: Value(nowMs())));
+  /// Color de la hucha. Es **tuyo** (ajuste `jarColor:<hucha>`, viaja entre tus dispositivos): en una hucha compartida
+  /// cada miembro la ve con el suyo. Con [shared] en falso también pasa a ser el color de partida de la hucha.
+  Future<void> setJarColor(String jarId, int color, {bool shared = false}) async {
+    await setPref('jarColor:$jarId', '$color');
+    if (!shared) {
+      await (db.update(db.jars)..where((j) => j.id.equals(jarId))).write(JarsCompanion(color: Value(color), updatedAt: Value(nowMs())));
+    }
+  }
 
-  Future<int?> jarColor(String jarId) async =>
-      (await (db.select(db.jars)..where((j) => j.id.equals(jarId))).getSingleOrNull())?.color;
+  /// Tu color para la hucha (o el suyo de partida).
+  Future<int?> jarColor(String jarId) async {
+    final mine = int.tryParse((await (db.select(db.prefs)..where((p) => p.key.equals('jarColor:$jarId'))).getSingleOrNull())?.value ?? '');
+    return mine ?? (await (db.select(db.jars)..where((j) => j.id.equals(jarId))).getSingleOrNull())?.color;
+  }
 
   Future<void> renameJar(String jarId, String name) => (db.update(db.jars)..where((j) => j.id.equals(jarId)))
       .write(JarsCompanion(name: Value(name), updatedAt: Value(nowMs())));

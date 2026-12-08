@@ -67,7 +67,7 @@ class _FundPanelState extends ConsumerState<FundPanel> {
     final ok = await ref.read(investmentsProvider).refresh(widget.account, force: true).catchError((Object _) => false);
     if (!mounted) return;
     setState(() => busy = false);
-    if (!ok) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.priceFetchFailed)));
+    if (!ok) ScaffoldMessenger.of(context).showSnackBar(notice(s.priceFetchFailed, kind: NoticeKind.error));
   }
 
   Future<void> _manual(FundInfo i) async {
@@ -242,7 +242,7 @@ Future<void> openContributionPicker(BuildContext context, WidgetRef ref) async {
       .where(isInvestLike)
       .toList();
   if (targets.isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.noInvestmentAccounts)));
+    ScaffoldMessenger.of(context).showSnackBar(notice(s.noInvestmentAccounts, kind: NoticeKind.warning));
     return;
   }
   final id = targets.length == 1

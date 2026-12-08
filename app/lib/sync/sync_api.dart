@@ -143,8 +143,9 @@ class SyncApi {
   Future<Map<String, dynamic>> setup(String user, String password, String deviceName) =>
       call('POST', '/api/auth/setup', {'username': user, 'password': password, 'device': _device(deviceName)});
 
-  Future<Map<String, dynamic>> register(String user, String password, String deviceName) =>
-      call('POST', '/api/auth/register', {'username': user, 'password': password, 'device': _device(deviceName)});
+  /// Darse de alta (registro abierto o con [invite], un código de invitación de alta).
+  Future<Map<String, dynamic>> register(String user, String password, String deviceName, {String? invite}) => call('POST',
+      '/api/auth/register', {'username': user, 'password': password, 'device': _device(deviceName), if (invite != null && invite.isNotEmpty) 'invite': invite});
 
   Future<void> logout() => call('POST', '/api/auth/logout');
 
@@ -159,7 +160,9 @@ class SyncApi {
   }
 
   /// [epoch]: identificador de los datos del servidor; cambia si se recupera una copia (null en servidores 0.9.0).
-  Future<({List<SyncChange> changes, Map<String, int> cursors, bool more, String? epoch})> pull(Map<String, int> cursors,
+  /// Lo nuevo de cada alcance. [scopes]: los alcances a los que tiene acceso (null si el servidor no lo dice).
+  Future<({List<SyncChange> changes, Map<String, int> cursors, bool more, String? epoch, List<String>? scopes})> pull(
+      Map<String, int> cursors,
       {int limit = 1000}) async {
     final r = await call('POST', '/api/sync/pull', {'protocol': syncProtocolVersion, 'cursors': cursors, 'limit': limit});
     return (
@@ -167,6 +170,7 @@ class SyncApi {
       cursors: {for (final e in ((r['cursors'] as Map?) ?? const {}).entries) e.key as String: (e.value as num).toInt()},
       more: r['more'] == true,
       epoch: r['epoch'] as String?,
+      scopes: (r['scopes'] as List?)?.cast<String>(),
     );
   }
 }

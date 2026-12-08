@@ -83,7 +83,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         final messenger = ScaffoldMessenger.of(context);
         final f = await _make();
         final uri = await FilePicker.saveFile(fileName: f.uri.pathSegments.last, bytes: await f.readAsBytes(), dialogTitle: s.backupExport);
-        if (uri != null) messenger.showSnackBar(SnackBar(content: Text(s.backupSaved)));
+        if (uri != null) messenger.showSnackBar(notice(s.backupSaved, kind: NoticeKind.success));
       });
 
   Future<void> _share() => _run(() async {
@@ -114,7 +114,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         try {
           Backup.inspect(path, currentSchema: repo.db.schemaVersion);
         } on BackupException catch (e) {
-          messenger.showSnackBar(SnackBar(content: Text(e.kind == 'tooNew' ? s.backupTooNew : s.backupInvalid)));
+          messenger.showSnackBar(notice(e.kind == 'tooNew' ? s.backupTooNew : s.backupInvalid, kind: NoticeKind.error));
           return;
         }
         // Datos y ajustes (lo normal al pasar a otro móvil) o solo los datos.
@@ -140,7 +140,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           if (jars.isNotEmpty) await ref.read(settingsProvider.notifier).setJar(jars.first.id);
         }
         await repo.recurring.runAll();
-        messenger.showSnackBar(SnackBar(content: Text(s.backupRestored(info.jars, info.txns))));
+        messenger.showSnackBar(notice(s.backupRestored(info.jars, info.txns), kind: NoticeKind.success));
   }
 
   @override

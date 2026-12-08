@@ -67,6 +67,19 @@ class SyncDb {
             "INSERT OR REPLACE INTO sync_queue (tbl, id, jar) VALUES ('$t', ${key(row)}, ${jar(row)}); END");
       }
     }
+    await _installAuthor();
+  }
+
+  /// Autoría de los movimientos: al apuntar o cambiar uno aquí (no lo que baja del servidor), quién lo hizo, con el
+  /// usuario del servidor guardado en `sync_meta.author`.
+  Future<void> _installAuthor() async {
+    const author = "(SELECT value FROM sync_meta WHERE key = 'author')";
+    const when = 'WHEN (SELECT applying FROM sync_flag) = 0 AND $author IS NOT NULL';
+    await db.customStatement('CREATE TRIGGER IF NOT EXISTS sync_transactions_author_ai AFTER INSERT ON transactions $when BEGIN '
+        "UPDATE transactions SET created_by = CASE WHEN NEW.created_by = 'local' THEN $author ELSE NEW.created_by END, "
+        'updated_by = $author WHERE id = NEW.id; END');
+    await db.customStatement('CREATE TRIGGER IF NOT EXISTS sync_transactions_author_au AFTER UPDATE ON transactions '
+        '$when AND NEW.updated_by IS NOT $author BEGIN UPDATE transactions SET updated_by = $author WHERE id = NEW.id; END');
   }
 
   /// Quita todo rastro de la sincronización (los datos de la app se quedan).
@@ -214,6 +227,23 @@ class SyncDb {
         } finally {
           await db.customStatement('UPDATE sync_flag SET applying = 0');
         }
+      });
+
+  /// Huchas que ya se han sincronizado alguna vez (tienen copia acordada).
+  Future<Set<String>> syncedJarIds() async =>
+      {for (final r in await db.customSelect("SELECT id FROM sync_shadow WHERE tbl = 'jars'").get()) r.read<String>('id')};
+
+  /// Quita de este dispositivo una hucha entera (cuando te sacan de ella o deja de existir en el servidor): sus filas,
+  /// sus copias acordadas y lo pendiente de subir. Sin apuntar nada para subir.
+  Future<void> purgeJar(String jarId) => applying(() async {
+        for (final t in dataTables) {
+          final col = t == 'jars' ? 'id' : 'jar_id';
+          if (!(await columnsOf(t)).contains(col)) continue;
+          await db.customStatement('DELETE FROM sync_shadow WHERE tbl = ? AND id IN (SELECT id FROM "$t" WHERE "$col" = ?)', [t, jarId]);
+          await db.customStatement("DELETE FROM sync_shadow WHERE tbl = ? AND json_extract(data, '\$.$col') = ?", [t, jarId]);
+          await db.customUpdate('DELETE FROM "$t" WHERE "$col" = ?', variables: [Variable(jarId)], updateKind: UpdateKind.delete);
+        }
+        await db.customStatement('DELETE FROM sync_queue WHERE jar = ?', [jarId]);
       });
 
   /// Tras «usar solo lo del servidor»: borra lo local que el servidor no tiene. Devuelve cuántas filas.

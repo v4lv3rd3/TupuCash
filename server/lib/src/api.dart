@@ -7,6 +7,7 @@ import 'package:tupucash_core/tupucash_core.dart';
 
 import 'auth.dart';
 import 'log.dart';
+import 'settings.dart';
 import 'store.dart';
 import 'version.dart';
 
@@ -26,8 +27,11 @@ class Api {
   final PasswordHasher hasher;
   final LoginLimiter limiter;
 
-  /// Si cualquiera puede crearse una cuenta (por defecto no: las crea el administrador).
-  final bool openRegistration;
+  /// Ajustes que se cambian desde el panel (registro abierto, caducidad de invitaciones…).
+  final ServerSettings settings;
+
+  /// Si cualquiera puede crearse una cuenta (por defecto no: las crea el administrador o se entra con invitación).
+  bool get openRegistration => settings.registration;
 
   final ServerLog log;
 
@@ -40,9 +44,17 @@ class Api {
   static const maxBatch = 1000;
   static const maxBody = 32 * 1024 * 1024;
 
+  /// [openRegistration]: fijado al arrancar (línea de órdenes o entorno); sin él, lo decide el ajuste del panel.
   Api(this.store,
-      {this.hasher = const PasswordHasher(), LoginLimiter? limiter, this.openRegistration = false, ServerLog? log, DateTime Function()? now})
+      {this.hasher = const PasswordHasher(),
+      LoginLimiter? limiter,
+      bool? openRegistration,
+      ServerSettings? settings,
+      ServerLog? log,
+      DateTime Function()? now})
       : limiter = limiter ?? LoginLimiter(),
+        settings = settings ??
+            ServerSettings(store, fixed: {if (openRegistration != null) 'registration': openRegistration ? '1' : '0'}),
         log = log ?? ServerLog(level: LogLevel.off),
         now = now ?? DateTime.now;
 
@@ -60,6 +72,16 @@ class Api {
       ..post('/api/sync/push', _authed(_push))
       ..post('/api/sync/pull', _authed(_pull))
       ..post('/api/logs', _authed(_postLogs))
+      ..get('/api/jars/<jar>/members', (Request q, String jar) => _authed((q, s) => _members(q, s, jar))(q))
+      ..post('/api/jars/<jar>/members', (Request q, String jar) => _authed((q, s) => _addMember(q, s, jar))(q))
+      ..patch('/api/jars/<jar>/members/<user>',
+          (Request q, String jar, String user) => _authed((q, s) => _setMemberRole(q, s, jar, user))(q))
+      ..delete('/api/jars/<jar>/members/<user>',
+          (Request q, String jar, String user) => _authed((q, s) => _removeMember(q, s, jar, user))(q))
+      ..post('/api/jars/<jar>/owner', (Request q, String jar) => _authed((q, s) => _transfer(q, s, jar))(q))
+      ..post('/api/jars/<jar>/leave', (Request q, String jar) => _authed((q, s) => _leave(q, s, jar))(q))
+      ..post('/api/invites', _authed(_createInvite))
+      ..post('/api/invites/redeem', _authed(_redeem))
       ..get('/api/admin/logs', _authed(_admin(_listLogs)))
       ..get('/api/admin/users', _authed(_admin(_listUsers)))
       ..post('/api/admin/users', _authed(_admin(_createUser)))
@@ -222,15 +244,29 @@ class Api {
     return _json(_session(user, d.name, d.platform), 201);
   }
 
+  /// Darse de alta: con el registro abierto o con un código de invitación de alta (que puede traer una hucha).
   Future<Response> _register(Request q) async {
-    if (!openRegistration) throw const ApiError(403, 'registration_closed');
     final b = await _body(q);
+    final code = _str(b, 'invite', max: 40, required: false);
+    final invite = code.isEmpty ? null : store.validInvite(code);
+    if (code.isNotEmpty && (invite == null || invite.kind != 'signup')) throw const ApiError(403, 'bad_invite');
+    if (invite == null && !openRegistration) throw const ApiError(403, 'registration_closed');
     final u = _str(b, 'username', max: 64), p = _str(b, 'password', max: 1024);
     _checkUsername(u);
     _checkPassword(p);
-    if (store.userByName(u) != null) throw const ApiError(409, 'username_taken');
+    final hash = hasher.hash(p);
     final id = newId();
-    store.addUser(id, u, hasher.hash(p), displayName: _str(b, 'displayName', max: 80, required: false));
+    store.transaction(() {
+      if (store.userByName(u) != null) throw const ApiError(409, 'username_taken');
+      store.addUser(id, u, hash, displayName: _str(b, 'displayName', max: 80, required: false));
+      if (invite != null) {
+        store.useInvite(invite.code, id);
+        if (invite.jarId != null && store.roleIn(invite.jarId!, invite.createdBy).role != null) {
+          store.addMember(invite.jarId!, id, invite.role ?? 'editor');
+        }
+      }
+    });
+    if (invite != null) _note(q).parts.add('alta con invitación');
     final d = _device(b);
     return _json(_session(store.userById(id)!, d.name, d.platform), 201);
   }
@@ -275,8 +311,135 @@ class Api {
         'user': s.user.toJson(),
         'deviceId': s.device.id,
         'devices': [for (final d in store.devicesOf(s.user.id)) d.toJson()],
-        'jars': [for (final j in store.jarsOf(s.user.id)) {'id': j.jarId, 'role': j.role}],
+        'jars': [
+          for (final j in store.jarsOf(s.user.id))
+            {'id': j.jarId, 'role': j.role, 'members': [for (final m in store.membersOf(j.jarId)) _memberJson(m)]},
+        ],
       });
+
+  // ───────────── Huchas compartidas ─────────────
+
+  static const _roles = {'owner', 'editor', 'viewer'};
+
+  static Map<String, Object?> _memberJson(({String userId, String username, String displayName, String role, int since}) m) =>
+      {'userId': m.userId, 'username': m.username, 'displayName': m.displayName, 'role': m.role, 'since': m.since};
+
+  /// El rol del usuario en la hucha; si no es miembro, 404 (no se delata que exista).
+  String _roleOf(String jar, String userId) => store.roleIn(jar, userId).role ?? (throw const ApiError(404, 'not_found'));
+
+  void _ownerOnly(String jar, _Session s) {
+    if (_roleOf(jar, s.user.id) != 'owner') throw const ApiError(403, 'forbidden');
+  }
+
+  static String _role(Map<String, dynamic> b, {bool owner = false}) {
+    final r = _str(b, 'role', max: 10);
+    if (!_roles.contains(r) || (!owner && r == 'owner')) throw const ApiError(400, 'bad_role');
+    return r;
+  }
+
+  Future<Response> _members(Request q, _Session s, String jar) async {
+    _roleOf(jar, s.user.id);
+    return _json({'members': [for (final m in store.membersOf(jar)) _memberJson(m)]});
+  }
+
+  /// El propietario añade a alguien por su nombre de usuario, como editor o lector.
+  Future<Response> _addMember(Request q, _Session s, String jar) async {
+    _ownerOnly(jar, s);
+    final b = await _body(q);
+    final role = _role(b);
+    final u = store.userByName(_str(b, 'username', max: 64));
+    if (u == null || u.disabledAt != null) throw const ApiError(404, 'no_such_user');
+    if (store.roleIn(jar, u.id).role != null) throw const ApiError(409, 'already_member');
+    store.addMember(jar, u.id, role);
+    _note(q).parts.add('miembro añadido (${role == 'viewer' ? 'lector' : 'editor'})');
+    return _json({'members': [for (final m in store.membersOf(jar)) _memberJson(m)]}, 201);
+  }
+
+  Future<Response> _setMemberRole(Request q, _Session s, String jar, String user) async {
+    _ownerOnly(jar, s);
+    final b = await _body(q);
+    final role = _role(b);
+    final current = store.roleIn(jar, user).role;
+    if (current == null) throw const ApiError(404, 'not_found');
+    if (current == 'owner') throw const ApiError(409, 'owner_role', 'Para cambiar al propietario, pasa la propiedad a otro');
+    store.setRole(jar, user, role);
+    return _json({'members': [for (final m in store.membersOf(jar)) _memberJson(m)]});
+  }
+
+  Future<Response> _removeMember(Request q, _Session s, String jar, String user) async {
+    _ownerOnly(jar, s);
+    final current = store.roleIn(jar, user).role;
+    if (current == null) throw const ApiError(404, 'not_found');
+    if (current == 'owner') throw const ApiError(409, 'owner_role', 'El propietario no se puede quitar');
+    store.removeMember(jar, user);
+    _note(q).parts.add('miembro quitado');
+    return _json({'members': [for (final m in store.membersOf(jar)) _memberJson(m)]});
+  }
+
+  /// El propietario pasa la propiedad a otro miembro (él queda como editor).
+  Future<Response> _transfer(Request q, _Session s, String jar) async {
+    _ownerOnly(jar, s);
+    final b = await _body(q);
+    final to = _str(b, 'userId', max: 64);
+    if (store.roleIn(jar, to).role == null) throw const ApiError(404, 'not_found');
+    if (to != s.user.id) store.transferOwner(jar, to);
+    return _json({'members': [for (final m in store.membersOf(jar)) _memberJson(m)]});
+  }
+
+  /// Salir de una hucha que no es tuya. El propietario antes tiene que pasarla a otro (o borrarla).
+  Future<Response> _leave(Request q, _Session s, String jar) async {
+    if (_roleOf(jar, s.user.id) == 'owner') {
+      throw const ApiError(409, 'owner_cannot_leave', 'Pasa la propiedad a otro miembro antes de salir');
+    }
+    store.removeMember(jar, s.user.id);
+    return _json({'ok': true});
+  }
+
+  /// Invitación: el propietario, para entrar en su hucha; un administrador, también de alta (con o sin hucha).
+  Future<Response> _createInvite(Request q, _Session s) async {
+    final b = await _body(q);
+    final kind = _str(b, 'kind', max: 10);
+    final jar = _str(b, 'jarId', max: 64, required: false);
+    String? role;
+    if (kind == 'jar') {
+      if (jar.isEmpty) throw const ApiError(400, 'bad_request', 'Falta la hucha');
+      _ownerOnly(jar, s);
+      role = _role(b);
+    } else if (kind == 'signup') {
+      if (!s.user.isAdmin) throw const ApiError(403, 'forbidden');
+      if (jar.isNotEmpty) {
+        _ownerOnly(jar, s);
+        role = _role(b);
+      }
+    } else {
+      throw const ApiError(400, 'bad_request', 'Tipo de invitación desconocido');
+    }
+    final inv = store.createInvite(kind: kind, jarId: jar.isEmpty ? null : jar, role: role, createdBy: s.user.id, valid: settings.inviteValid);
+    _note(q).parts.add('invitación creada ($kind)');
+    return _json({'code': inv.code, 'expiresAt': inv.expiresAt}, 201);
+  }
+
+  /// Usar un código para entrar en una hucha (ya con sesión).
+  Future<Response> _redeem(Request q, _Session s) async {
+    final b = await _body(q);
+    final keys = ['inv:${s.user.id}', 'ip:${_ip(q)}'];
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    final invite = store.validInvite(_str(b, 'code', max: 40));
+    if (invite == null || invite.jarId == null) {
+      limiter.fail(keys);
+      throw const ApiError(404, 'bad_invite');
+    }
+    final jar = invite.jarId!;
+    // La hucha tiene que seguir existiendo y quien invitó seguir siendo su propietario.
+    if (store.roleIn(jar, invite.createdBy).role != 'owner') throw const ApiError(410, 'bad_invite');
+    store.transaction(() {
+      if (store.roleIn(jar, s.user.id).role == null) store.addMember(jar, s.user.id, invite.role ?? 'editor');
+      store.useInvite(invite.code, s.user.id);
+    });
+    limiter.success(keys);
+    _note(q).parts.add('entra en una hucha con invitación');
+    return _json({'jarId': jar, 'role': store.roleIn(jar, s.user.id).role, 'name': store.jarName(jar)});
+  }
 
   Future<Response> _password(Request q, _Session s) async {
     final b = await _body(q);

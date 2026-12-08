@@ -15,13 +15,14 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.4) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.4) · [cómo montarlo](server/README.md) |
-| Compartir una hucha con otras personas | 🚧 En desarrollo |
+| **App Android** | ✅ Disponible (0.9.6) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.6) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.6) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.6) |
 | **Cliente web** | 🚧 En desarrollo |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
-tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Ajustes → Sincronizar*.
+tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Sincronizar*.
 
 ## Capturas
 
@@ -44,6 +45,9 @@ Con datos de demostración.
 <td align="center"><img src="docs/screenshots/12-mas.png" width="220" alt="Más"><br><sub>Más</sub></td>
 </tr>
 </table>
+
+<p align="center"><img src="docs/screenshots/16-panel.png" width="720" alt="Panel de administración del servidor"><br>
+<sub>Panel de administración del servidor (en el navegador)</sub></p>
 
 ## Qué puedes hacer
 
@@ -72,6 +76,8 @@ Con datos de demostración.
 - Importa desde **Money Pro, Monefy, Bluecoins, Firefly III** o extractos del banco (**CSV, OFX, QIF**).
 - Copia de seguridad automática en el móvil y en Google Drive (o donde elijas); exportar e importar tus datos con sus ajustes.
 - Sincronización con **tu propio servidor**: funciona sin conexión y junta los cambios de cada dispositivo campo a campo.
+- **Huchas compartidas**: invita por nombre o con un código; cada uno con su rol, se ve quién apuntó qué.
+- **Panel de administración** en el navegador para usuarios, huchas, invitaciones, copias y errores.
 - Bloqueo con PIN o huella (cubre toda la app y frena a quien prueba PINs) y modo privado para ocultar los importes.
 
 **Cómoda de usar**
@@ -99,8 +105,7 @@ La comprobación solo consulta la lista pública de versiones de este repositori
 
 ## Seguridad
 
-**Las versiones publicadas van firmadas con la clave del proyecto** (no con una de depuración). Huella SHA-256 del
-certificado:
+**Las versiones publicadas van firmadas con la clave del proyecto.** Huella SHA-256 del certificado:
 
 ```
 86:F5:C0:85:10:63:3D:A2:B7:4F:03:63:5F:6D:8C:7B:D7:75:9B:DE:99:D9:41:5D:4F:3D:07:EC:29:38:8A:E7

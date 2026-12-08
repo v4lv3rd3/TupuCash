@@ -153,9 +153,10 @@ ThemeData buildTheme(Accent accent) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: T.text,
-      contentTextStyle: T.tx(14, FontWeight.w600, T.bg),
-      actionTextColor: T.light ? const Color(0xFF7FE0B5) : const Color(0xFF0E7A50),
+      // Sin tipo, informativo: blanco en los dos temas (ver `notice` en kit.dart).
+      backgroundColor: const Color(0xFFFFFFFF),
+      contentTextStyle: T.tx(14, FontWeight.w600, const Color(0xFF14171C)),
+      actionTextColor: const Color(0xFF0E7A50),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     navigationBarTheme: NavigationBarThemeData(

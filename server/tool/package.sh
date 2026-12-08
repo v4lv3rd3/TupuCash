@@ -8,12 +8,16 @@ VERSION=$(sed -n "s/^const serverVersion = '\(.*\)';/\1/p" lib/src/version.dart)
 DART_VERSION=$(dart --version 2>&1 | sed -n 's/.*version: \([0-9.]*\).*/\1/p')
 OUT=build/dist
 rm -rf build/cli build/arm64 "$OUT" && mkdir -p "$OUT"
+# El panel (Flutter web) se compila una vez y va en los dos paquetes.
+tool/build_admin_web.sh "$PWD/build/admin_web"
 pack() { # $1 arch, $2 bundle
   local name="tupucash-server-$VERSION-linux-$1" d
   d=$(mktemp -d)
   mkdir "$d/$name"
   cp -r "$2/bin" "$2/lib" "$d/$name/"
   cp deploy/install.sh deploy/tupucash-server.service deploy/server.env README.md ../LICENSE "$d/$name/"
+  # La web del panel de administración (el servidor la busca en <paquete>/web/admin).
+  mkdir -p "$d/$name/web" && cp -r build/admin_web "$d/$name/web/admin"
   tar -C "$d" -czf "$OUT/$name.tar.gz" "$name"
   rm -rf "$d"
 }

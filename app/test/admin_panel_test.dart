@@ -1,0 +1,237 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:tupucash/admin/app.dart';
+import 'package:tupucash/admin/client.dart';
+
+/// Panel de administración: entrar y recorrer cada sección en tres tamaños (móvil estrecho con letra grande, móvil y
+/// escritorio), contra un servidor simulado. Si algo se desborda, Flutter lo avisa y el test falla.
+/// Con `SHOTS_DIR=carpeta` guarda una captura de cada sección.
+void main() {
+  const shotKey = ValueKey('shot');
+  final shotsDir = Platform.environment['SHOTS_DIR'];
+
+  setUpAll(() async {
+    await (FontLoader('PlusJakartaSans')..addFont(rootBundle.load('assets/fonts/PlusJakartaSans.ttf'))).load();
+    await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+  });
+
+  final now = DateTime(2026, 12, 7, 21, 0).millisecondsSinceEpoch;
+  final calls = <String>[];
+
+  /// Servidor de mentira con datos de ejemplo.
+  http.Client fakeServer() => MockClient((rq) async {
+        final path = rq.url.path.replaceFirst('/admin/api/', '');
+        calls.add('${rq.method} $path${rq.url.hasQuery ? '?${rq.url.query}' : ''}');
+        if (rq.method != 'GET' && rq.headers['x-tupucash-admin'] != '1') return http.Response('{"error":"csrf"}', 403);
+        Object body = switch ((rq.method, path)) {
+          ('GET', 'session') => {'error': 'unauthorized'},
+          ('POST', 'login') => {'user': {'id': 'u1', 'username': 'ana', 'displayName': 'Ana', 'isAdmin': true}},
+          ('GET', 'summary') => {
+              'version': '0.9.5', 'uptimeSeconds': 93784, 'dbBytes': 20123456, 'freeBytes': 12345678901, 'users': 3, 'admins': 1,
+              'devices': 5, 'activeDevices': 4, 'jars': 3, 'rows': 25297, 'lastBackup': now, 'unseenErrors': 2, 'reclaimableBytes': 15400000,
+            },
+          ('GET', 'users') => {
+              'users': [
+                {'id': 'u1', 'username': 'ana', 'displayName': 'Ana', 'isAdmin': true, 'disabled': false, 'lastSeenAt': now,
+                  'devices': [{'id': 'd1', 'name': 'Pixel 8', 'platform': 'android', 'createdAt': now, 'lastSeenAt': now, 'revoked': false}],
+                  'jars': [{'id': 'J1', 'name': 'Casa', 'role': 'owner'}]},
+                {'id': 'u2', 'username': 'luis.garcia.martinez', 'displayName': 'Luis García Martínez', 'isAdmin': false, 'disabled': true,
+                  'lastSeenAt': now, 'devices': [], 'jars': []},
+              ],
+            },
+          ('GET', 'jars') => {
+              'jars': [
+                {'id': 'J1', 'name': 'Casa con un nombre bastante largo', 'rows': 12034, 'lastChange': now, 'deleted': false, 'members': [
+                  {'userId': 'u1', 'username': 'ana', 'role': 'owner', 'since': now},
+                  {'userId': 'u2', 'username': 'luis.garcia.martinez', 'role': 'editor', 'since': now},
+                  {'userId': 'u3', 'username': 'marta', 'role': 'viewer', 'since': now},
+                ]},
+                {'id': 'J2', 'name': 'Viaje', 'rows': 80, 'lastChange': now, 'deleted': true, 'members': [
+                  {'userId': 'u1', 'username': 'ana', 'role': 'owner', 'since': now},
+                ]},
+              ],
+            },
+          ('GET', 'invites') => {
+              'invites': [
+                {'code': 'T97N8R46', 'kind': 'jar', 'jarId': 'J1', 'jarName': 'Casa', 'role': 'viewer', 'createdBy': 'ana', 'createdAt': now,
+                  'expiresAt': now, 'usedBy': null, 'usedAt': null, 'state': 'active'},
+                {'code': 'ABCD2345', 'kind': 'signup', 'jarId': null, 'jarName': null, 'role': null, 'createdBy': 'ana', 'createdAt': now,
+                  'expiresAt': now, 'usedBy': 'pepe', 'usedAt': now, 'state': 'used'},
+              ],
+            },
+          ('GET', 'backups') => {
+              'backups': [
+                {'name': 'tupucash-20261207-030000.sqlite', 'size': 20123456, 'at': now, 'kind': 'auto'},
+                {'name': 'antes-de-recuperar-20261207-131647.sqlite', 'size': 20123456, 'at': now, 'kind': 'before_restore'},
+              ],
+              'keep': 14,
+              'hour': 3,
+              'dbBytes': 20123456,
+              'reclaimableBytes': 15400000,
+            },
+          ('POST', 'compact') => {'freedBytes': 15400000, 'dbBytes': 4723456},
+          ('GET', 'logs') => {
+              'devices': [
+                {'deviceId': 'd1', 'device': 'Galaxy Tab S9 Ultra', 'platform': 'android', 'user': 'luis.garcia.martinez', 'app': '0.9.5',
+                  'reports': 3, 'errors': 4, 'unseen': 2, 'last': now},
+              ],
+            },
+          ('GET', 'settings') => {
+              'settings': {
+                'registration': {'value': '0', 'fromEnv': false},
+                'log': {'value': 'info', 'fromEnv': true},
+                'backup_keep': {'value': '14', 'fromEnv': true},
+                'backup_hour': {'value': '3', 'fromEnv': false},
+                'invite_days': {'value': '7', 'fromEnv': false},
+              },
+            },
+          ('GET', 'audit') => {
+              'audit': [
+                {'at': now, 'user': 'ana', 'action': 'jar.member.role', 'target': 'Casa', 'detail': 'marta → editor'},
+                {'at': now, 'user': 'ana', 'action': 'login', 'target': '', 'detail': '192.168.1.20'},
+              ],
+            },
+          _ => {'ok': true},
+        };
+        final status = path == 'session' ? 401 : 200;
+        return http.Response.bytes(utf8.encode(jsonEncode(body)), status, headers: {'content-type': 'application/json'});
+      });
+
+  const sizes = [
+    ('movil-estrecho', 360.0, 760.0, 3.0, 1.3),
+    ('movil', 411.0, 891.0, 2.625, 1.0),
+    ('escritorio', 1280.0, 820.0, 1.0, 1.0),
+  ];
+
+  for (final (name, w, h, dpr, text) in sizes) {
+    testWidgets('panel: entrar y todas las secciones sin desbordes ($name)', (tester) async {
+      tester.view.physicalSize = Size(w * dpr, h * dpr);
+      tester.view.devicePixelRatio = dpr;
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      tester.platformDispatcher.localeTestValue = const Locale('es');
+      tester.platformDispatcher.localesTestValue = const [Locale('es')];
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+        tester.platformDispatcher.clearLocaleTestValue();
+        tester.platformDispatcher.clearLocalesTestValue();
+      });
+      calls.clear();
+      var n = 0;
+      Future<void> shot(String what) async {
+        if (shotsDir == null) return;
+        final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(shotKey));
+        await tester.runAsync(() async {
+          final img = await boundary.toImage(pixelRatio: 1);
+          final png = await img.toByteData(format: ui.ImageByteFormat.png);
+          File('$shotsDir/panel-$name-${(n++).toString().padLeft(2, '0')}-$what.png')
+            ..createSync(recursive: true)
+            ..writeAsBytesSync(png!.buffer.asUint8List());
+        });
+      }
+
+      Future<void> settle() => tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 10));
+
+      await tester.pumpWidget(RepaintBoundary(key: shotKey, child: AdminApp(client: AdminClient(fakeServer()))));
+      await settle();
+      expect(find.text('Entrar'), findsOneWidget);
+      await shot('entrar');
+      await tester.enterText(find.byType(TextField).first, 'ana');
+      await tester.enterText(find.byType(TextField).last, 'secreta123');
+      await tester.tap(find.text('Entrar'));
+      await settle();
+      expect(calls, contains('POST login'));
+      expect(find.text('Resumen'), findsWidgets);
+      await shot('resumen');
+
+      final wide = w >= 900;
+      for (final section in ['Usuarios', 'Huchas', 'Invitaciones', 'Copias', 'Errores', 'Configuración', 'Registro']) {
+        if (!wide) {
+          await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));
+          await settle();
+        }
+        await tester.tap(find.text(section).last);
+        await settle();
+        await shot(section.toLowerCase());
+      }
+      // Detalle de una hucha (miembros y acciones).
+      if (!wide) {
+        await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));
+        await settle();
+      }
+      await tester.tap(find.text('Huchas').last);
+      await settle();
+      await tester.tap(find.textContaining('Casa con un nombre').first);
+      await settle();
+      expect(find.text('Miembros'), findsOneWidget);
+      await shot('hucha');
+
+      // Borrar una hucha: el botón solo se activa al escribir su nombre (da igual mayúsculas y tildes).
+      await tester.ensureVisible(find.text('Borrar hucha'));
+      await tester.tap(find.text('Borrar hucha'));
+      await settle();
+      expect(find.text('Escribe el nombre de la hucha para confirmar:'), findsOneWidget);
+      await shot('borrar-hucha');
+      FilledButton delete() => tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Borrar'));
+      expect(delete().onPressed, isNull);
+      await tester.enterText(find.byType(TextField).last, 'casa con un nombre');
+      await tester.pump();
+      expect(delete().onPressed, isNull);
+      await tester.enterText(find.byType(TextField).last, 'CASA con un nombre bastante largo ');
+      await tester.pump();
+      expect(delete().onPressed, isNotNull);
+      await tester.tap(find.widgetWithText(FilledButton, 'Borrar'));
+      await settle();
+      expect(calls, contains('DELETE jars/J1'));
+      await tester.pump(const Duration(seconds: 5));
+      await settle();
+
+      // Varias a la vez: se seleccionan y se confirma escribiendo tres palabras al azar.
+      calls.clear();
+      await tester.tap(find.text('Seleccionar'));
+      await settle();
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.tap(find.text('Viaje'));
+      await settle();
+      expect(find.text('Borrar (2)'), findsOneWidget);
+      await shot('seleccion');
+      await tester.tap(find.text('Borrar (2)'));
+      await settle();
+      final words = tester.widget<SelectableText>(find.byType(SelectableText).last).data!;
+      expect(words.split(' '), hasLength(3));
+      await shot('borrar-varias');
+      expect(delete().onPressed, isNull);
+      await tester.enterText(find.byType(TextField).last, words.toUpperCase());
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Borrar'));
+      await settle();
+      // La base se compacta solo tras la última.
+      expect(calls.where((c) => c.startsWith('DELETE')), ['DELETE jars/J1?compact=0', 'DELETE jars/J2']);
+      expect(find.text('2 huchas borradas'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await settle();
+
+      // Copias: cuántas se guardan, la hora y compactar.
+      if (!wide) {
+        await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));
+        await settle();
+      }
+      await tester.tap(find.text('Copias').last);
+      await settle();
+      await tester.tap(find.text('Compactar la base de datos'));
+      await settle();
+      expect(calls, contains('POST compact'));
+      await shot('compactada');
+    });
+  }
+}

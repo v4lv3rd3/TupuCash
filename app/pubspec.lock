@@ -510,7 +510,7 @@ packages:
     source: hosted
     version: "2.2.0"
   http:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: http
       sha256: "87721a4a50b19c7f1d49001e51409bddc46303966ce89a65af4f4e6004896412"
@@ -1160,14 +1160,14 @@ packages:
       path: "../packages/core"
       relative: true
     source: path
-    version: "0.9.4"
+    version: "0.9.6"
   tupucash_server:
     dependency: "direct dev"
     description:
       path: "../server"
       relative: true
     source: path
-    version: "0.9.4"
+    version: "0.9.6"
   typed_data:
     dependency: transitive
     description:
@@ -1241,7 +1241,7 @@ packages:
     source: hosted
     version: "1.2.1"
   web:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: web
       sha256: e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b

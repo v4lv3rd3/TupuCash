@@ -6,20 +6,26 @@ import '../core/money.dart';
 import '../data/db.dart';
 import '../data/repository.dart';
 import '../l10n/strings.dart';
+import '../l10n/sync_strings.dart';
 import '../state/providers.dart';
+import '../state/sharing.dart';
 import 'icons.dart';
 import 'theme.dart';
+
+export 'kit.dart';
+import 'kit.dart';
 import 'guide.dart';
 
 /// Cuadrado redondeado con la inicial de la hucha.
-class JarBadge extends StatelessWidget {
+class JarBadge extends ConsumerWidget {
   final Jar jar;
   final double size;
   const JarBadge(this.jar, {super.key, this.size = 36});
 
   @override
-  Widget build(BuildContext context) {
-    final acc = Accent.byKey(T.jarAccentKey(jar.color));
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Tu color para la hucha (en una compartida, cada uno el suyo) o el de partida.
+    final acc = Accent.byKey(T.jarAccentKey(ref.watch(personalJarColorsProvider)[jar.id] ?? jar.color));
     final (bg, ink) = (acc.color, acc.ink);
     return Container(
       width: size,
@@ -46,58 +52,6 @@ class TonalIcon extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(radius)),
         child: Icon(iconFor(icon), color: color, size: size * 0.5, fill: 1),
-      );
-}
-
-/// Tarjeta de superficie con esquinas grandes.
-class Panel extends StatelessWidget {
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final double radius;
-  final Gradient? gradient;
-  const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.radius = 28, this.gradient});
-
-  @override
-  Widget build(BuildContext context) => Material(
-        // Material (no Container) para que los toques de las filas se vean.
-        color: gradient == null ? T.surf1 : Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
-        clipBehavior: Clip.antiAlias,
-        child: Ink(
-          decoration: gradient == null ? null : BoxDecoration(gradient: gradient),
-          child: Padding(padding: padding, child: SizedBox(width: double.infinity, child: child)),
-        ),
-      );
-}
-
-class SectionLabel extends StatelessWidget {
-  final String text;
-  final Widget? trailing;
-  const SectionLabel(this.text, {super.key, this.trailing});
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-        child: Row(children: [
-          Expanded(child: Text(text, style: T.tx(13, FontWeight.w700, T.textDim))),
-          ?trailing,
-        ]),
-      );
-}
-
-/// Botón redondo de icono de la cabecera.
-class RoundIconButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-  const RoundIconButton(this.icon, {super.key, required this.tooltip, this.onPressed});
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-        onPressed: onPressed,
-        tooltip: tooltip,
-        icon: Icon(icon, size: 20),
-        style: IconButton.styleFrom(backgroundColor: T.surf1, foregroundColor: T.text, fixedSize: const Size(44, 44)),
       );
 }
 
@@ -161,6 +115,10 @@ class TxnTile extends ConsumerWidget {
         ? '${t.note.isNotEmpty ? '$catName · ' : ''}${v.account?.name ?? ''} → ${v.toAccount?.name ?? ''}'
         : [if (t.note.isNotEmpty || v.parentCategory != null) catName, v.account?.name ?? ''].where((x) => x.isNotEmpty).join(' · ');
 
+    // En una hucha compartida, quién lo apuntó (si no fuiste tú).
+    final by = authorName(ref.watch(currentJarAccessProvider), ref.watch(myUserIdProvider), t.createdBy);
+    final subLine = by == null ? sub : [s.byAuthor(by), if (sub.isNotEmpty) sub].join(' · ');
+
     final amount = v.displayMinor;
     final amountColor = isTransfer ? T.textDim : (amount > 0 ? T.income : T.text);
     final today = dateKey(DateTime.now());
@@ -178,7 +136,7 @@ class TxnTile extends ConsumerWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(14, FontWeight.w700, T.text)),
               const SizedBox(height: 2),
-              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(12, FontWeight.w500, T.textDim)),
+              Text(subLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(12, FontWeight.w500, T.textDim)),
             ]),
           ),
           const SizedBox(width: 8),
@@ -296,57 +254,6 @@ Future<V?> showOptionsSheet<V>(BuildContext context,
   );
 }
 
-/// Diálogo con un campo de texto (nombres de cuentas, categorías, huchas).
-Future<String?> askText(BuildContext context, {required String title, String initial = '', String? hint}) {
-  final ctrl = TextEditingController(text: initial);
-  final s = context.s;
-  return showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: T.surf2,
-      title: Text(title, style: T.tx(18, FontWeight.w800, T.text)),
-      content: TextField(
-        controller: ctrl,
-        autofocus: true,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(hintText: hint),
-        onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.cancel)),
-        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(s.save)),
-      ],
-    ),
-  );
-}
-
-/// Pregunta dos veces antes de algo que no se puede deshacer. La segunda, con el botón en rojo.
-Future<bool> confirmTwice(BuildContext context,
-    {required String title, String? body, required String confirm, required String body2, required String confirm2}) async {
-  final s = context.s;
-  Future<bool> ask(String title, String? body, String ok, {bool danger = false}) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: T.surf2,
-          title: Text(title, style: T.tx(18, FontWeight.w800, T.text)),
-          content: body == null ? null : Text(body, style: T.tx(14, FontWeight.w500, T.textDim)),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
-            FilledButton(
-              style: danger ? FilledButton.styleFrom(backgroundColor: T.expense, foregroundColor: T.onExpense) : null,
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(ok),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-  if (!await ask(title, body, confirm)) return false;
-  if (!context.mounted) return false;
-  return ask(s.deleteQ2, body2, confirm2, danger: true);
-}
-
 /// Ingresos · Gastos · Balance de un periodo (en Presupuesto y, si se activa, en Hoy).
 class SummaryPanel extends StatelessWidget {
   final int income;
@@ -381,19 +288,6 @@ abstract final class Breakpoints {
   static const double expanded = 840;
 
   static bool isExpanded(BuildContext context) => MediaQuery.sizeOf(context).width >= expanded;
-}
-
-/// Centra [child] con un ancho máximo (en tablet el contenido no se estira de borde a borde).
-class MaxWidth extends StatelessWidget {
-  final double width;
-  final Widget child;
-  const MaxWidth({super.key, this.width = 760, required this.child});
-
-  @override
-  Widget build(BuildContext context) => Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(constraints: BoxConstraints(maxWidth: width), child: child),
-      );
 }
 
 /// Ruta de página de la app: en pantallas anchas la página (con su barra) queda centrada con un ancho máximo
@@ -530,38 +424,6 @@ String? unitLabelOf(Asset a) {
   return sym.isNotEmpty && sym.length <= 6 ? sym.toUpperCase() : null;
 }
 
-
-/// Texto que **no parte palabras por la mitad**: si la palabra más larga no cabe en el ancho (pantalla estrecha, letra
-/// grande del sistema), reduce la letra lo justo (hasta un 60 %). Para etiquetas cortas bajo iconos («Supermercado»).
-class WordSafeText extends StatelessWidget {
-  final String text;
-  final TextStyle style;
-  final int maxLines;
-  final TextAlign textAlign;
-  const WordSafeText(this.text, {super.key, required this.style, this.maxLines = 2, this.textAlign = TextAlign.center});
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-        final scaler = MediaQuery.textScalerOf(context);
-        // El mismo estilo con el que se pinta (el heredado más el propio), para medir igual.
-        final full = DefaultTextStyle.of(context).style.merge(style);
-        var longest = 0.0;
-        for (final w in text.split(RegExp(r'\s+'))) {
-          if (w.isEmpty) continue;
-          final p = TextPainter(text: TextSpan(text: w, style: full), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)
-            ..layout();
-          if (p.width > longest) longest = p.width;
-          p.dispose();
-        }
-        // Un 4 % de margen: el redondeo al pintar puede necesitar algo más que lo medido.
-        final factor = (longest <= c.maxWidth || longest == 0) ? 1.0 : (c.maxWidth * 0.96 / longest).clamp(0.6, 1.0);
-        return Text(text,
-            textAlign: textAlign,
-            maxLines: maxLines,
-            overflow: TextOverflow.ellipsis,
-            style: style.copyWith(fontSize: (style.fontSize ?? 14) * factor));
-      });
-}
 
 /// Una parte de una pantalla a la que se puede llevar desde un buscador: si [id] es [focus], al abrir se desplaza
 /// hasta ella y se resalta un momento con un borde del color de la app.

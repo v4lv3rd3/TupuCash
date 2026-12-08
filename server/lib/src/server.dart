@@ -2,19 +2,24 @@ import 'dart:io';
 
 import 'package:shelf/shelf_io.dart' as io;
 
+import 'admin_api.dart';
 import 'api.dart';
 import 'backup.dart';
 import 'config.dart';
 import 'log.dart';
+import 'settings.dart';
 import 'store.dart';
 import 'tls.dart';
 import 'version.dart';
 
-/// Arranca el servidor con [cfg]. Devuelve el `HttpServer` (para pararlo) y la huella del certificado, si lo hay.
-Future<({HttpServer http, String? fingerprint, Store store, Backups backups})> startServer(ServerConfig cfg) async {
+/// Arranca el servidor con [cfg]: la sincronización (y el cliente web) en `cfg.port` y el panel de administración en
+/// `cfg.adminPort` (si no está apagado). Devuelve los dos `HttpServer`, la huella del certificado y lo demás.
+Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, Backups backups})> startServer(ServerConfig cfg) async {
   Directory(cfg.dataDir).createSync(recursive: true);
   final store = Store.open(cfg.dbPath);
-  final api = Api(store, openRegistration: cfg.openRegistration, log: ServerLog(level: cfg.logLevel));
+  final settings = ServerSettings(store, fixed: cfg.fixedSettings);
+  final log = ServerLog(level: settings.logLevel);
+  final api = Api(store, settings: settings, log: log);
   final material = switch (cfg.tls) {
     TlsMode.selfSigned => loadOrCreateSelfSigned(cfg.dataDir, names: cfg.tlsNames),
     TlsMode.files => loadFiles(cfg.certFile ?? (throw ArgumentError('Falta --cert')), cfg.keyFile ?? (throw ArgumentError('Falta --key'))),
@@ -25,15 +30,43 @@ Future<({HttpServer http, String? fingerprint, Store store, Backups backups})> s
       : await io.serve(api.handler, cfg.bind, cfg.port, securityContext: material.context());
   http.autoCompress = true;
   http.idleTimeout = const Duration(seconds: 60);
-  final backups = Backups(store, cfg.backupDir, keep: cfg.backupKeep)..schedule();
+  final backups = Backups(store, cfg.backupDir, settings: settings)..schedule();
   final scheme = material == null ? 'http' : 'https';
   stdout.writeln('TupuCash server $serverVersion escuchando en $scheme://${cfg.bind}:${http.port} (datos: ${cfg.dataDir})');
   if (material != null) stdout.writeln('Huella del certificado (SHA-256): ${material.fingerprint}');
-  stdout.writeln('Registro: ${cfg.logLevel.name} (sin contraseñas, tokens, nombres ni contenido de las filas)');
+  stdout.writeln('Registro: ${settings.logLevel.name} (sin contraseñas, tokens, nombres ni contenido de las filas)');
   if (cfg.tls == TlsMode.off) stdout.writeln('AVISO: sin cifrar. Úsalo solo detrás de un proxy con HTTPS o en una red de confianza.');
+
+  // Panel de administración, en su propio puerto (para no tener que exponerlo junto a la sincronización).
+  final allow = IpAllow.parse(cfg.adminAllow);
+  HttpServer? admin;
+  if (!allow.off) {
+    final adminApi = AdminApi(store,
+        settings: settings,
+        backups: backups,
+        dataDir: cfg.dataDir,
+        webDir: cfg.adminWebDir ?? _bundledAdminWeb(),
+        log: log,
+        allow: allow,
+        secureCookie: material != null);
+    admin = material == null
+        ? await io.serve(adminApi.handler, cfg.adminBind, cfg.adminPort)
+        : await io.serve(adminApi.handler, cfg.adminBind, cfg.adminPort, securityContext: material.context());
+    admin.autoCompress = true;
+    stdout.writeln('Panel de administración en $scheme://${cfg.adminBind}:${admin.port} (acceso: ${cfg.adminAllow})');
+  } else {
+    stdout.writeln('Panel de administración apagado (TUPUCASH_ADMIN_ALLOW=off)');
+  }
   if (store.userCount() == 0) {
     stdout.writeln('Aún no hay usuarios: la primera persona que se conecte desde la app creará la cuenta de administrador '
         '(o créala ya con «tupucash-server user add <nombre> --admin»).');
   }
-  return (http: http, fingerprint: material?.fingerprint, store: store, backups: backups);
+  return (http: http, admin: admin, fingerprint: material?.fingerprint, store: store, backups: backups);
+}
+
+/// La web del panel que va en el paquete: `<paquete>/web/admin` (el ejecutable está en `<paquete>/bin`).
+String? _bundledAdminWeb() {
+  final exe = File(Platform.resolvedExecutable).parent.parent.path;
+  final dir = '$exe/web/admin';
+  return File('$dir/index.html').existsSync() ? dir : null;
 }

@@ -1,0 +1,275 @@
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Textos del panel de administración (español e inglés, según el navegador).
+class AdminS {
+  final String lang;
+  const AdminS(this.lang);
+
+  static AdminS of(BuildContext context) => AdminS(Localizations.localeOf(context).languageCode);
+
+  bool get _en => lang == 'en';
+  String _(String es, String en) => _en ? en : es;
+
+  String get title => _('Administración', 'Administration');
+  String get appName => 'TupuCash';
+  String get login => _('Entrar', 'Sign in');
+  String get loginSub => _('Solo para administradores del servidor', 'For server administrators only');
+  String get username => _('Usuario', 'Username');
+  String get password => _('Contraseña', 'Password');
+  String get badCredentials => _('Usuario o contraseña incorrectos, o no es administrador', 'Wrong username or password, or not an administrator');
+  String get tooMany => _('Demasiados intentos: espera unos minutos', 'Too many attempts: wait a few minutes');
+  String get logout => _('Salir', 'Sign out');
+  String get retry => _('Reintentar', 'Retry');
+  String get cancel => _('Cancelar', 'Cancel');
+  String get save => _('Guardar', 'Save');
+  String get create => _('Crear', 'Create');
+  String get delete => _('Borrar', 'Delete');
+  String get close => _('Cerrar', 'Close');
+  String get copy => _('Copiar', 'Copy');
+  String get copied => _('Copiado', 'Copied');
+  String get done => _('Hecho', 'Done');
+  String get none => _('Ninguno', 'None');
+  String get never => _('nunca', 'never');
+  String get networkError => _('No se ha podido hablar con el servidor', 'Could not reach the server');
+  String get sessionExpired => _('La sesión ha caducado: vuelve a entrar', 'Your session expired: sign in again');
+
+  // Secciones
+  String get summary => _('Resumen', 'Summary');
+  String get users => _('Usuarios', 'Users');
+  String get jars => _('Huchas', 'Jars');
+  String get invites => _('Invitaciones', 'Invites');
+  String get backups => _('Copias', 'Backups');
+  String get errors => _('Errores de las apps', 'App errors');
+  String get errorsShort => _('Errores', 'Errors');
+  String get settings => _('Configuración', 'Settings');
+  String get audit => _('Registro', 'Activity');
+  String get auditLong => _('Registro de administración', 'Admin activity');
+
+  // Resumen
+  String get version => _('Versión', 'Version');
+  String get uptime => _('Encendido', 'Uptime');
+  String get database => _('Base de datos', 'Database');
+  String get freeSpace => _('Libre en el disco', 'Free on disk');
+  String get devices => _('Dispositivos', 'Devices');
+  String activeDevices(int n) => _('$n activos esta semana', '$n active this week');
+  String admins(int n) => n == 1 ? _('1 administrador', '1 administrator') : _('$n administradores', '$n administrators');
+  String rows(int n) => n == 1 ? _('1 fila', '1 row') : _('${num(n)} filas', '${num(n)} rows');
+  String num(int n) => NumberFormat.decimalPattern(_en ? 'en' : 'es').format(n);
+  String get lastBackup => _('Última copia', 'Last backup');
+  String unseenErrors(int n) => n == 1 ? _('1 error sin ver', '1 unseen error') : _('$n errores sin ver', '$n unseen errors');
+  String get noUnseenErrors => _('Sin errores nuevos', 'No new errors');
+  String duration(int s) {
+    final d = s ~/ 86400, h = s % 86400 ~/ 3600, m = s % 3600 ~/ 60;
+    if (d > 0) return _('$d d $h h', '$d d $h h');
+    if (h > 0) return '$h h $m min';
+    return '$m min';
+  }
+
+  // Usuarios
+  String get newUser => _('Nuevo usuario', 'New user');
+  String get displayName => _('Nombre (opcional)', 'Name (optional)');
+  String get isAdmin => _('Administrador', 'Administrator');
+  String get admin => _('Admin', 'Admin');
+  String get disabled => _('Desactivado', 'Disabled');
+  String get enable => _('Activar', 'Enable');
+  String get disable => _('Desactivar', 'Disable');
+  String get makeAdmin => _('Hacer administrador', 'Make administrator');
+  String get removeAdmin => _('Quitar administrador', 'Remove administrator');
+  String get rename => _('Cambiar nombre', 'Rename');
+  String get changeUsername => _('Cambiar usuario', 'Change username');
+  String get resetPassword => _('Cambiar contraseña', 'Change password');
+  String get newPassword => _('Contraseña nueva (mínimo 8)', 'New password (at least 8)');
+  String get passwordChanged => _('Contraseña cambiada. Sus dispositivos siguen conectados.', 'Password changed. Their devices stay connected.');
+  String lastSeen(String when) => _('Última conexión: $when', 'Last seen: $when');
+  String devicesCount(int n) => n == 1 ? _('1 dispositivo', '1 device') : _('$n dispositivos', '$n devices');
+  String jarsCount(int n) => n == 1 ? _('1 hucha', '1 jar') : _('$n huchas', '$n jars');
+  String get revoke => _('Cerrar sesión', 'Sign out');
+  String get revoked => _('Sesión cerrada', 'Signed out');
+  String get deleteUser => _('Borrar usuario', 'Delete user');
+  String deleteUserQ(String u) => _('¿Borrar a «$u»?', 'Delete “$u”?');
+  String get deleteUserBody => _('Se borran su cuenta, sus dispositivos y sus ajustes. No se puede deshacer.',
+      'Their account, devices and settings are deleted. This cannot be undone.');
+  String get passTo => _('Sus huchas compartidas pasan a:', 'Their shared jars go to:');
+  String get willDelete => _('Se borrarán estas huchas, que solo son suyas:', 'These jars, which only they use, will be deleted:');
+  String get lastAdmin => _('Tiene que quedar al menos un administrador', 'There must be at least one administrator');
+  String get cantDeleteSelf => _('No puedes borrarte a ti mismo', 'You cannot delete yourself');
+  String get usernameTaken => _('Ese usuario ya existe', 'That username is taken');
+  String get badUsername => _('Usuario: 2 a 64 letras, números o . _ @ -', 'Username: 2 to 64 letters, digits or . _ @ -');
+  String get weakPassword => _('La contraseña necesita al menos 8 caracteres', 'The password needs at least 8 characters');
+
+  // Huchas
+  String get owner => _('Propietario', 'Owner');
+  String get editor => _('Editor', 'Editor');
+  String get viewer => _('Solo lectura', 'Read only');
+  String role(String r) => switch (r) { 'owner' => owner, 'viewer' => viewer, _ => editor };
+  String get noName => _('(sin nombre)', '(no name)');
+  String get deletedInApp => _('Borrada en la app', 'Deleted in the app');
+  String lastChange(String when) => _('Último cambio: $when', 'Last change: $when');
+  String get members => _('Miembros', 'Members');
+  String get addMember => _('Añadir miembro', 'Add member');
+  String get changeRole => _('Cambiar rol', 'Change role');
+  String get makeOwner => _('Hacer propietario', 'Make owner');
+  String get removeMember => _('Quitar de la hucha', 'Remove from jar');
+  String get noSuchUser => _('No existe ese usuario', 'No such user');
+  String get alreadyMember => _('Ya es miembro', 'Already a member');
+  String get deleteJar => _('Borrar hucha', 'Delete jar');
+  String deleteJarBody(String name) => _('La hucha «$name» desaparecerá de todos los dispositivos de sus miembros. No se puede deshacer.',
+      'The jar “$name” will disappear from every member’s devices. This cannot be undone.');
+  String get typeJarName => _('Escribe el nombre de la hucha para confirmar:', 'Type the jar’s name to confirm:');
+  String get jarNameHint => _('Nombre de la hucha', 'Jar name');
+  String get select => _('Seleccionar', 'Select');
+  String selectedN(int n) => n == 1 ? _('1 seleccionada', '1 selected') : _('$n seleccionadas', '$n selected');
+  String deleteN(int n) => _('Borrar ($n)', 'Delete ($n)');
+  String deleteJarsQ(int n) => n == 1 ? _('¿Borrar 1 hucha?', 'Delete 1 jar?') : _('¿Borrar $n huchas?', 'Delete $n jars?');
+  String get deleteJarsBody => _('Desaparecerán de todos los dispositivos de sus miembros. No se puede deshacer.',
+      'They will disappear from every member’s devices. This cannot be undone.');
+  String get typeWords => _('Escribe estas tres palabras para confirmar:', 'Type these three words to confirm:');
+  String get typeWordsHint => _('Las 3 palabras', 'The 3 words');
+  String deletedN(int n) => n == 1 ? _('1 hucha borrada', '1 jar deleted') : _('$n huchas borradas', '$n jars deleted');
+  /// Palabras para confirmar un borrado múltiple (cortas y sin tildes, para escribirlas sin dudar).
+  List<String> get confirmWords => _en
+      ? const ['apple', 'river', 'cloud', 'stone', 'tiger', 'lemon', 'piano', 'candle', 'forest', 'rocket', 'garden', 'window',
+          'pencil', 'orange', 'silver', 'bridge', 'castle', 'island', 'mirror', 'yellow']
+      : const ['manzana', 'nube', 'piedra', 'tigre', 'limon', 'piano', 'vela', 'bosque', 'cohete', 'jardin', 'ventana', 'lapiz',
+          'naranja', 'plata', 'puente', 'castillo', 'isla', 'espejo', 'amarillo', 'tortuga'];
+  String get nameMismatch => _('El nombre no coincide', 'The name does not match');
+  String get noJars => _('Aún no hay huchas en el servidor', 'No jars on the server yet');
+
+  // Invitaciones
+  String get newInvite => _('Nueva invitación', 'New invite');
+  String get inviteSignup => _('Alta en el servidor', 'Sign-up');
+  String get inviteSignupSub => _('Para crear una cuenta (aunque el registro esté cerrado)', 'To create an account (even with sign-up closed)');
+  String get inviteJar => _('Entrar en una hucha', 'Join a jar');
+  String get inviteJarSub => _('Para alguien que ya tiene usuario', 'For someone who already has a user');
+  String get withJar => _('Y entra en la hucha', 'And joins the jar');
+  String get noJar => _('Sin hucha', 'No jar');
+  String get validDays => _('Días de validez', 'Valid for (days)');
+  String get inviteCode => _('Código de invitación', 'Invite code');
+  String inviteCodeSub(String until) => _('Válido hasta el $until. Se usa una vez: en la app, Sincronizar → «Tengo un código».',
+      'Valid until $until. Single use: in the app, Sync → “I have a code”.');
+  String state(String s) => switch (s) {
+        'active' => _('Vigente', 'Active'),
+        'used' => _('Usada', 'Used'),
+        'cancelled' => _('Anulada', 'Cancelled'),
+        _ => _('Caducada', 'Expired'),
+      };
+  String get cancelInvite => _('Anular', 'Cancel invite');
+  String createdBy(String u) => _('Creada por $u', 'Created by $u');
+  String usedBy(String u) => _('Usada por $u', 'Used by $u');
+  String expires(String when) => _('Caduca el $when', 'Expires $when');
+  String get noInvites => _('No hay invitaciones', 'No invites');
+
+  // Copias
+  String get backupNow => _('Hacer copia ahora', 'Back up now');
+  String get uploadBackup => _('Subir una copia', 'Upload a backup');
+  String get download => _('Descargar', 'Download');
+  String get restore => _('Recuperar', 'Restore');
+  String restoreQ(String name) => _('¿Recuperar «$name»?', 'Restore “$name”?');
+  String get restoreBody => _('Lo que hay ahora en el servidor se sustituye por la copia (antes se guarda una copia de lo actual). '
+      'Los dispositivos se pondrán al día solos y volverán a subir lo que tengan más reciente.',
+      'What is on the server now is replaced by the backup (a copy of the current state is saved first). '
+      'Devices will catch up on their own and upload anything newer they have.');
+  String get restoreSure => _('Se recupera en caliente: la sincronización se pausa unos segundos.', 'Restored live: sync pauses for a few seconds.');
+  String get restored => _('Copia recuperada', 'Backup restored');
+  String get backupDone => _('Copia hecha', 'Backup done');
+  String get uploaded => _('Copia subida', 'Backup uploaded');
+  String kind(String k) => switch (k) {
+        'auto' => _('Automática', 'Automatic'),
+        'before_restore' => _('Antes de recuperar', 'Before restore'),
+        _ => _('Subida', 'Uploaded'),
+      };
+  String keepHour(int keep, int hour) => _('Se guardan las $keep últimas automáticas; cada día a las $hour:00.',
+      'The last $keep automatic ones are kept; every day at $hour:00.');
+  String get noBackups => _('Aún no hay copias', 'No backups yet');
+  String get notABackup => _('Ese fichero no es una copia del servidor de TupuCash', 'That file is not a TupuCash server backup');
+
+  // Errores de las apps
+  String get noErrors => _('Ninguna app ha enviado errores', 'No app has sent errors');
+  String reports(int n) => n == 1 ? _('1 envío', '1 report') : _('$n envíos', '$n reports');
+  String errorsN(int n) => n == 1 ? _('1 error', '1 error') : _('$n errores', '$n errors');
+  String get markSeen => _('Marcar como vistos', 'Mark as seen');
+  String get deleteLogs => _('Borrar sus envíos', 'Delete their reports');
+  String get seen => _('Visto', 'Seen');
+
+  // Configuración
+  String get registration => _('Registro abierto', 'Open sign-up');
+  String get registrationSub => _('Cualquiera con acceso al servidor puede crearse una cuenta. Si no, solo con invitación.',
+      'Anyone who can reach the server can create an account. Otherwise only with an invite.');
+  String get logLevel => _('Registro del servidor', 'Server log');
+  String get logLevelSub => _('Una línea por petición (info) o además el desglose por tabla (debug). Nunca datos.',
+      'One line per request (info) or also a per-table breakdown (debug). Never data.');
+  String get backupKeep => _('Copias que se guardan', 'Backups kept');
+  String get backupHour => _('Hora de la copia diaria (0–23)', 'Daily backup hour (0–23)');
+  String get inviteDays => _('Días que vale una invitación', 'Days an invite is valid');
+  String get fixedByEnv => _('Fijado por el entorno del servidor', 'Set by the server environment');
+  String get fromEnvNote => _('Valor inicial de server.env: lo que cambies aquí manda', 'Starting value from server.env: what you change here wins');
+  String get compact => _('Compactar la base de datos', 'Compact the database');
+  String compactSub(String x) => _('Recupera el espacio que queda libre al borrar ($x ahora)', 'Frees the space left after deleting ($x now)');
+  String compacted(String x) => _('Base compactada: $x recuperados', 'Database compacted: $x freed');
+  String reclaimable(String x) => _('$x recuperables', '$x reclaimable');
+  String get saved => _('Guardado', 'Saved');
+  String get badValue => _('Valor no válido', 'Invalid value');
+
+  // Registro de administración
+  String get noAudit => _('Sin acciones todavía', 'No activity yet');
+  String action(String a) => switch (a) {
+        'login' => _('Entra al panel', 'Signs in'),
+        'user.create' => _('Crea un usuario', 'Creates a user'),
+        'user.edit' => _('Cambia un usuario', 'Edits a user'),
+        'user.delete' => _('Borra un usuario', 'Deletes a user'),
+        'device.revoke' => _('Cierra un dispositivo', 'Signs out a device'),
+        'jar.member.add' => _('Añade un miembro', 'Adds a member'),
+        'jar.member.role' => _('Cambia un rol', 'Changes a role'),
+        'jar.member.remove' => _('Quita un miembro', 'Removes a member'),
+        'jar.owner' => _('Pasa la propiedad', 'Transfers ownership'),
+        'jar.delete' => _('Borra una hucha', 'Deletes a jar'),
+        'invite.create' => _('Crea una invitación', 'Creates an invite'),
+        'invite.cancel' => _('Anula una invitación', 'Cancels an invite'),
+        'backup.create' => _('Hace una copia', 'Makes a backup'),
+        'backup.download' => _('Descarga una copia', 'Downloads a backup'),
+        'backup.upload' => _('Sube una copia', 'Uploads a backup'),
+        'backup.restore' => _('Recupera una copia', 'Restores a backup'),
+        'logs.delete' => _('Borra errores', 'Deletes errors'),
+        'settings' => _('Cambia la configuración', 'Changes settings'),
+        'db.compact' => _('Compacta la base', 'Compacts the database'),
+        _ => a,
+      };
+
+  /// Fecha corta legible.
+  String when(int? ms) {
+    if (ms == null || ms == 0) return never;
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int x) => x.toString().padLeft(2, '0');
+    return '${two(d.day)}/${two(d.month)}/${d.year} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  String bytes(int? b) {
+    if (b == null) return '—';
+    if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(0)} KB';
+    if (b < 1024 * 1024 * 1024) return '${(b / 1024 / 1024).toStringAsFixed(1)} MB';
+    return '${(b / 1024 / 1024 / 1024).toStringAsFixed(1)} GB';
+  }
+
+  /// Mensaje de un error de la API.
+  String error(String code, String? message) => switch (code) {
+        'bad_credentials' => badCredentials,
+        'too_many_attempts' => tooMany,
+        'last_admin' => lastAdmin,
+        'self' => cantDeleteSelf,
+        'username_taken' => usernameTaken,
+        'bad_username' => badUsername,
+        'weak_password' => weakPassword,
+        'no_such_user' => noSuchUser,
+        'already_member' => alreadyMember,
+        'confirm' => nameMismatch,
+        'fixed' => fixedByEnv,
+        'network' => networkError,
+        'unauthorized' => sessionExpired,
+        _ => message ?? code,
+      };
+}
+
+extension AdminSContext on BuildContext {
+  AdminS get a => AdminS.of(this);
+}

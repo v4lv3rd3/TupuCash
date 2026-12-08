@@ -23,7 +23,7 @@ Uso:
   tupucash-server version
 
 Opciones comunes:
-  --data <dir>     Carpeta de datos (TUPUCASH_DATA, por defecto ./data)
+  --data <dir>     Carpeta de datos (TUPUCASH_DATA; por defecto /var/lib/tupucash si existe, si no ./data)
 
 Opciones de serve (o variables de entorno):
   --port <n>       Puerto (TUPUCASH_PORT, 8443)
@@ -31,9 +31,14 @@ Opciones de serve (o variables de entorno):
   --tls <modo>     self-signed | files | off (TUPUCASH_TLS, self-signed)
   --cert/--key     Certificado y clave PEM para «files» (TUPUCASH_TLS_CERT, TUPUCASH_TLS_KEY)
   --name <host>    Nombre o IP para el certificado propio, repetible (TUPUCASH_TLS_NAMES, separados por comas)
-  --registration   Cualquiera puede crearse una cuenta (TUPUCASH_REGISTRATION, no)
-  --backup-keep <n> Copias diarias que se guardan (TUPUCASH_BACKUP_KEEP, 14)
-  --log <nivel>    off | info | debug (TUPUCASH_LOG, info): una línea por petición; debug añade el
+  --registration   Cualquiera puede crearse una cuenta (TUPUCASH_REGISTRATION, no; o desde el panel)
+  --backup-keep <n> Copias diarias que se guardan (TUPUCASH_BACKUP_KEEP, 14; o desde el panel)
+  --backup-hour <h> Hora de la copia diaria, 0-23 (TUPUCASH_BACKUP_HOUR, 3; o desde el panel)
+  --admin-port <n> Puerto del panel de administración (TUPUCASH_ADMIN_PORT, 8444)
+  --admin-bind <ip> Dirección del panel (TUPUCASH_ADMIN_BIND, 0.0.0.0)
+  --admin-allow <x> Quién entra al panel: private (red de casa), any, off (apagado) o IPs y rangos
+                   separados por comas, p. ej. 192.168.1.0/24,10.8.0.5 (TUPUCASH_ADMIN_ALLOW, private)
+  --log <nivel>    off | info | debug (TUPUCASH_LOG, info; o desde el panel): una línea por petición; debug añade el
                    desglose por tabla. Nunca apunta contraseñas, tokens, nombres ni el contenido de las filas.
 
   TUPUCASH_ADMIN_USER y TUPUCASH_ADMIN_PASSWORD crean el administrador al arrancar si aún no hay usuarios.
@@ -50,6 +55,10 @@ Future<void> main(List<String> argv) async {
     ..addMultiOption('name')
     ..addFlag('registration', defaultsTo: null)
     ..addOption('backup-keep')
+    ..addOption('backup-hour')
+    ..addOption('admin-port')
+    ..addOption('admin-bind')
+    ..addOption('admin-allow')
     ..addOption('log')
     ..addFlag('admin')
     ..addFlag('latest', negatable: false)
@@ -69,7 +78,7 @@ Future<void> main(List<String> argv) async {
     stdout.write(_usage);
     exit(rest.isEmpty && a['help'] != true ? 64 : 0);
   }
-  final data = a['data'] as String? ?? ServerConfig.env('DATA') ?? './data';
+  final data = a['data'] as String? ?? ServerConfig.env('DATA') ?? _defaultData();
   try {
     switch (rest.first) {
       case 'serve':
@@ -77,7 +86,7 @@ Future<void> main(List<String> argv) async {
       case 'user':
         _user(a, data, rest.skip(1).toList());
       case 'backup':
-        final store = _open(data);
+        final store = _open(data, create: false);
         stdout.writeln(Backups(store, '$data/backups', keep: _int(a['backup-keep'] ?? ServerConfig.env('BACKUP_KEEP'), 14)).run());
         store.close();
       case 'restore':
@@ -93,7 +102,7 @@ Future<void> main(List<String> argv) async {
           throw _Fail('${e.message}');
         }
       case 'logs':
-        final store = _open(data);
+        final store = _open(data, create: false);
         try {
           _logs(store, a['device'] as String?, _int(a['limit'], 5));
         } finally {
@@ -111,19 +120,34 @@ Future<void> main(List<String> argv) async {
   } on _Fail catch (e) {
     stderr.writeln(e.message);
     exit(1);
+  } on FileSystemException catch (e) {
+    // Sin permiso o sin la carpeta: un aviso claro, no una traza.
+    stderr.writeln('No se puede usar la carpeta de datos «$data» (${e.osError?.message ?? e.message}).\n'
+        'Indícala con --data (con install.sh es /var/lib/tupucash) y ejecútalo como su dueño: sudo -u tupucash …');
+    exit(1);
   }
 }
+
+/// Carpeta de datos si no se indica: la de install.sh si existe, si no ./data.
+String _defaultData() => File('/var/lib/tupucash/tupucash.sqlite').existsSync() ? '/var/lib/tupucash' : './data';
 
 class _Fail implements Exception {
   final String message;
   const _Fail(this.message);
 }
 
+int? _optInt(Object? v) => v == null ? null : _int(v, 0);
+
 int _int(Object? v, int def) => v == null ? def : int.tryParse('$v') ?? (throw _Fail('Número no válido: $v'));
 
-Store _open(String data) {
+/// La base de datos del servidor. Con [create] en falso, para consultar: si no existe no se crea una vacía.
+Store _open(String data, {bool create = true}) {
+  final file = '$data/tupucash.sqlite';
+  if (!create && !File(file).existsSync()) {
+    throw _Fail('No hay datos del servidor en «$data». Indica la carpeta con --data (con install.sh es /var/lib/tupucash).');
+  }
   Directory(data).createSync(recursive: true);
-  return Store.open('$data/tupucash.sqlite');
+  return Store.open(file);
 }
 
 Future<void> _serve(ArgResults a, String data) async {
@@ -139,9 +163,14 @@ Future<void> _serve(ArgResults a, String data) async {
     certFile: a['cert'] as String? ?? ServerConfig.env('TLS_CERT'),
     keyFile: a['key'] as String? ?? ServerConfig.env('TLS_KEY'),
     tlsNames: names.isEmpty ? const ['localhost'] : names,
-    openRegistration: a['registration'] as bool? ?? ServerConfig.envBool('REGISTRATION', false),
-    backupKeep: _int(a['backup-keep'] ?? ServerConfig.env('BACKUP_KEEP'), 14),
-    logLevel: parseLogLevel(a['log'] as String? ?? ServerConfig.env('LOG') ?? 'info'),
+    openRegistration: a['registration'] as bool? ?? (ServerConfig.env('REGISTRATION') == null ? null : ServerConfig.envBool('REGISTRATION', false)),
+    backupKeep: _optInt(a['backup-keep'] ?? ServerConfig.env('BACKUP_KEEP')),
+    backupHour: _optInt(a['backup-hour'] ?? ServerConfig.env('BACKUP_HOUR')),
+    logLevel: (a['log'] as String? ?? ServerConfig.env('LOG')) == null ? null : parseLogLevel(a['log'] as String? ?? ServerConfig.env('LOG')!),
+    adminPort: _int(a['admin-port'] ?? ServerConfig.env('ADMIN_PORT'), 8444),
+    adminBind: a['admin-bind'] as String? ?? ServerConfig.env('ADMIN_BIND') ?? '0.0.0.0',
+    adminAllow: a['admin-allow'] as String? ?? ServerConfig.env('ADMIN_ALLOW') ?? 'private',
+    adminWebDir: ServerConfig.env('ADMIN_WEB'),
   );
   // Administrador inicial desde el entorno (Docker).
   final adminUser = ServerConfig.env('ADMIN_USER'), adminPass = ServerConfig.env('ADMIN_PASSWORD');

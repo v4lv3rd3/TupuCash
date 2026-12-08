@@ -13,6 +13,7 @@ import '../data/loans.dart';
 import '../l10n/strings.dart';
 import '../state/notifications.dart';
 import '../state/providers.dart';
+import '../state/sharing.dart';
 import '../state/sync_provider.dart';
 import '../state/widget_sync.dart';
 import 'backup_page.dart' show autoBackupFor;
@@ -156,9 +157,8 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     if (d == null) return;
     final s = context.s;
     ref.read(quickDraftProvider.notifier).clear().catchError((Object e, StackTrace st) => DebugLog.error('borrador', e, st));
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(s.draftDiscarded),
-      persist: false,
+    ScaffoldMessenger.of(context).showSnackBar(notice(
+      s.draftDiscarded,
       duration: const Duration(seconds: 5),
       action: SnackBarAction(label: s.undo, onPressed: () => ref.read(quickDraftProvider.notifier).save(d).catchError((Object e, StackTrace st) => DebugLog.error('borrador', e, st))),
     ));
@@ -263,7 +263,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
         ? null
         : _DraftBar(text: _draftText(draft), onOpen: _openDraft, onDiscard: _discardDraft);
     // «+» para apuntar: flotante abajo (al alcance del pulgar), solo en Hoy (en las demás taparía información).
-    final fab = index == 0
+    final fab = index == 0 && ref.watch(canEditJarProvider)
         ? GuideTarget('fab', child: FloatingActionButton(
             heroTag: 'add',
             tooltip: s.addMovement,

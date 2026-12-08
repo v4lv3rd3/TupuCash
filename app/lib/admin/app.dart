@@ -1,0 +1,302 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../ui/kit.dart';
+import '../ui/theme.dart';
+import 'admin_strings.dart';
+import 'client.dart';
+import 'pages.dart';
+
+/// Panel de administración del servidor (Flutter web), con el mismo aspecto que la app.
+class AdminApp extends StatefulWidget {
+  final AdminClient client;
+  const AdminApp({super.key, required this.client});
+
+  @override
+  State<AdminApp> createState() => _AdminAppState();
+}
+
+class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
+  final _nav = GlobalKey<NavigatorState>();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  Map<String, dynamic>? user;
+  bool checking = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.client.onUnauthorized = () {
+      if (user == null) return;
+      setState(() => user = null);
+      final ctx = _nav.currentContext;
+      if (ctx != null) _messenger.currentState?.showSnackBar(notice(AdminS.of(ctx).sessionExpired, kind: NoticeKind.warning));
+    };
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Tema claro u oscuro según el navegador.
+  @override
+  void didChangePlatformBrightness() => setState(() {});
+
+  Future<void> _check() async {
+    try {
+      final r = await widget.client.get('session');
+      user = (r['user'] as Map).cast<String, dynamic>();
+    } catch (_) {
+      user = null;
+    }
+    if (mounted) setState(() => checking = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    T.light = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.light;
+    final theme = buildTheme(Accent.byKey('green'));
+    return MaterialApp(
+      title: 'TupuCash · Admin',
+      debugShowCheckedModeBanner: false,
+      navigatorKey: _nav,
+      scaffoldMessengerKey: _messenger,
+      theme: theme,
+      darkTheme: theme,
+      themeMode: T.light ? ThemeMode.light : ThemeMode.dark,
+      supportedLocales: const [Locale('es'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: checking
+          ? Scaffold(backgroundColor: T.bg, body: const Center(child: CircularProgressIndicator()))
+          : user == null
+              ? LoginPage(client: widget.client, onIn: (u) => setState(() => user = u))
+              : AdminShell(
+                  client: widget.client,
+                  user: user!,
+                  onOut: () async {
+                    try {
+                      await widget.client.post('logout');
+                    } catch (_) {}
+                    setState(() => user = null);
+                  },
+                ),
+    );
+  }
+}
+
+/// Entrar: usuario y contraseña de un administrador.
+class LoginPage extends StatefulWidget {
+  final AdminClient client;
+  final void Function(Map<String, dynamic> user) onIn;
+  const LoginPage({super.key, required this.client, required this.onIn});
+
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  final user = TextEditingController(), pass = TextEditingController();
+  String? error;
+  bool busy = false;
+
+  Future<void> _go() async {
+    if (busy || user.text.trim().isEmpty || pass.text.isEmpty) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final r = await widget.client.post('login', {'username': user.text.trim(), 'password': pass.text});
+      widget.onIn((r['user'] as Map).cast<String, dynamic>());
+    } on AdminError catch (e) {
+      if (mounted) setState(() => error = context.a.error(e.code, e.message));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.a;
+    final ac = context.accent;
+    return Scaffold(
+      backgroundColor: T.bg,
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Panel(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+              child: AutofillGroup(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(color: ac.container, borderRadius: BorderRadius.circular(15)),
+                      child: Icon(Icons.admin_panel_settings_rounded, color: ac.color),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(s.appName, style: T.tx(22, FontWeight.w800, T.text)),
+                        Text(s.title, style: T.tx(14, FontWeight.w600, T.textDim)),
+                      ]),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text(s.loginSub, style: T.tx(13, FontWeight.w500, T.textDim)),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: user,
+                    autofocus: true,
+                    autofillHints: const [AutofillHints.username],
+                    decoration: InputDecoration(labelText: s.username),
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: pass,
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.password],
+                    decoration: InputDecoration(labelText: s.password),
+                    onSubmitted: (_) => _go(),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(error!, style: T.tx(13, FontWeight.w600, T.expense)),
+                  ],
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton(
+                      onPressed: busy ? null : _go,
+                      child: busy
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : Text(s.login, style: T.tx(16, FontWeight.w800)),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Las secciones del panel: raíl lateral en pantallas anchas, menú en estrechas.
+class AdminShell extends StatefulWidget {
+  final AdminClient client;
+  final Map<String, dynamic> user;
+  final VoidCallback onOut;
+  const AdminShell({super.key, required this.client, required this.user, required this.onOut});
+
+  @override
+  State<AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<AdminShell> {
+  int index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.a;
+    final ac = context.accent;
+    final sections = <(IconData, String, Widget Function())>[
+      (Icons.dashboard_rounded, s.summary, () => SummaryPage(client: widget.client, go: (i) => setState(() => index = i))),
+      (Icons.people_alt_rounded, s.users, () => UsersPage(client: widget.client, me: widget.user['id'] as String)),
+      (Icons.savings_rounded, s.jars, () => JarsPage(client: widget.client)),
+      (Icons.confirmation_number_rounded, s.invites, () => InvitesPage(client: widget.client)),
+      (Icons.backup_rounded, s.backups, () => BackupsPage(client: widget.client)),
+      (Icons.bug_report_rounded, s.errorsShort, () => ErrorsPage(client: widget.client)),
+      (Icons.tune_rounded, s.settings, () => SettingsPage(client: widget.client)),
+      (Icons.history_rounded, s.audit, () => AuditPage(client: widget.client)),
+    ];
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final page = KeyedSubtree(key: ValueKey(index), child: sections[index].$3());
+    final header = AppBar(
+      backgroundColor: T.bg,
+      title: Row(children: [
+        Text(sections[index].$2, style: T.tx(20, FontWeight.w800, T.text)),
+      ]),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: Center(child: Text(widget.user['username'] as String, style: T.tx(13, FontWeight.w600, T.textDim))),
+        ),
+        IconButton(tooltip: s.logout, onPressed: widget.onOut, icon: const Icon(Icons.logout_rounded)),
+        const SizedBox(width: 8),
+      ],
+    );
+    Widget item(int i) {
+      final (icon, label, _) = sections[i];
+      final on = i == index;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Material(
+          color: on ? ac.container : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () {
+              setState(() => index = i);
+              if (!wide) Navigator.of(context).maybePop();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(children: [
+                Icon(icon, size: 22, color: on ? ac.light : T.textDim),
+                const SizedBox(width: 14),
+                Expanded(child: Text(label, style: T.tx(15, on ? FontWeight.w800 : FontWeight.w600, on ? T.text : T.textDim))),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final menu = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 16, 18),
+        child: Row(children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: ac.container, borderRadius: BorderRadius.circular(12)),
+            child: Icon(Icons.admin_panel_settings_rounded, color: ac.color, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.appName, style: T.tx(17, FontWeight.w800, T.text)),
+              Text(s.title, style: T.tx(12, FontWeight.w600, T.textDim)),
+            ]),
+          ),
+        ]),
+      ),
+      for (var i = 0; i < sections.length; i++) item(i),
+    ]);
+    if (wide) {
+      return Scaffold(
+        backgroundColor: T.bg,
+        body: Row(children: [
+          Material(color: T.surf1, child: SizedBox(width: 250, child: SafeArea(child: menu))),
+          Expanded(
+            child: Scaffold(backgroundColor: T.bg, appBar: header, body: MaxWidth(width: 1100, child: page)),
+          ),
+        ]),
+      );
+    }
+    return Scaffold(
+      backgroundColor: T.bg,
+      appBar: header,
+      drawer: Drawer(backgroundColor: T.surf1, child: SafeArea(child: menu)),
+      body: page,
+    );
+  }
+}

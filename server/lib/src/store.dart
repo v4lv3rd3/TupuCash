@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:tupucash_core/tupucash_core.dart';
 
-import 'auth.dart' show newId;
+import 'auth.dart' show newId, randomBytes;
 
 /// Un usuario del servidor.
 class User {
@@ -41,7 +41,7 @@ class Store {
   factory Store.open(String path) => Store(sqlite3.open(path));
   factory Store.memory() => Store(sqlite3.openInMemory());
 
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
 
   void _migrate() {
     final v = db.select('PRAGMA user_version').first.values.first as int;
@@ -81,6 +81,26 @@ class Store {
         CREATE INDEX client_logs_device ON client_logs(device_id, received_at);
       ''');
       db.execute('PRAGMA user_version = 2');
+    }
+    if (v < 3) {
+      // Huchas compartidas y panel de administración.
+      db.execute('''
+        CREATE TABLE invites (
+          code TEXT PRIMARY KEY, kind TEXT NOT NULL, jar_id TEXT, role TEXT, created_by TEXT NOT NULL,
+          created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_by TEXT, used_at INTEGER, cancelled_at INTEGER
+        );
+        CREATE TABLE admin_sessions (
+          token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+        );
+        CREATE TABLE admin_audit (
+          id TEXT PRIMARY KEY, at INTEGER NOT NULL, user_id TEXT, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '',
+          detail TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX admin_audit_at ON admin_audit(at);
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        ALTER TABLE client_logs ADD COLUMN seen_at INTEGER;
+      ''');
+      db.execute('PRAGMA user_version = 3');
     }
     // «Época» de los datos: cambia al recuperar una copia, para que los dispositivos lo noten y vuelvan a subir lo suyo.
     db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', ?)", [newId()]);
@@ -148,7 +168,8 @@ class Store {
   List<Map<String, Object?>> clientLogDevices() => [
         for (final r in db.select('''
           SELECT l.device_id, d.name AS device, d.platform AS device_platform, u.username, COUNT(*) AS reports,
-                 SUM(l.errors) AS errors, MAX(l.received_at) AS last, (SELECT app_version FROM client_logs x
+                 SUM(l.errors) AS errors, SUM(CASE WHEN l.seen_at IS NULL THEN l.errors ELSE 0 END) AS unseen,
+                 MAX(l.received_at) AS last, (SELECT app_version FROM client_logs x
                    WHERE x.device_id = l.device_id ORDER BY received_at DESC LIMIT 1) AS app
           FROM client_logs l LEFT JOIN devices d ON d.id = l.device_id LEFT JOIN users u ON u.id = l.user_id
           GROUP BY l.device_id ORDER BY last DESC'''))
@@ -160,6 +181,7 @@ class Store {
             'app': r['app'] ?? '',
             'reports': r['reports'],
             'errors': r['errors'] ?? 0,
+            'unseen': r['unseen'] ?? 0,
             'last': r['last'],
           },
       ];
@@ -176,9 +198,17 @@ class Store {
             'app': r['app_version'],
             'platform': r['platform'],
             'errors': r['errors'],
+            'seen': r['seen_at'] != null,
             'lines': (r['lines'] as String).split('\n'),
           },
       ];
+
+  void markLogsSeen(String deviceId) =>
+      db.execute('UPDATE client_logs SET seen_at = ? WHERE device_id = ? AND seen_at IS NULL', [_now(), deviceId]);
+
+  void deleteLogs(String deviceId) => db.execute('DELETE FROM client_logs WHERE device_id = ?', [deviceId]);
+
+  int unseenLogErrors() => db.select('SELECT COALESCE(SUM(errors), 0) AS n FROM client_logs WHERE seen_at IS NULL').first['n'] as int;
 
   // ───────────── Usuarios y dispositivos ─────────────
 
@@ -253,6 +283,113 @@ class Store {
   void addMember(String jarId, String userId, String role) =>
       db.execute('INSERT OR REPLACE INTO members (jar_id, user_id, role, created_at) VALUES (?, ?, ?, ?)', [jarId, userId, role, _now()]);
 
+  void removeMember(String jarId, String userId) => db.execute('DELETE FROM members WHERE jar_id = ? AND user_id = ?', [jarId, userId]);
+
+  void setRole(String jarId, String userId, String role) =>
+      db.execute('UPDATE members SET role = ? WHERE jar_id = ? AND user_id = ?', [role, jarId, userId]);
+
+  /// Pasa la propiedad: el nuevo pasa a propietario y el anterior a editor (una hucha tiene un solo propietario).
+  void transferOwner(String jarId, String newOwner) => transaction(() {
+        db.execute("UPDATE members SET role = 'editor' WHERE jar_id = ? AND role = 'owner'", [jarId]);
+        db.execute("UPDATE members SET role = 'owner' WHERE jar_id = ? AND user_id = ?", [jarId, newOwner]);
+      });
+
+  /// Miembros de una hucha (propietario primero, luego por antigüedad).
+  List<({String userId, String username, String displayName, String role, int since})> membersOf(String jarId) => [
+        for (final r in db.select('''
+          SELECT m.user_id, m.role, m.created_at, u.username, u.display_name FROM members m JOIN users u ON u.id = m.user_id
+          WHERE m.jar_id = ? ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, m.created_at''', [jarId]))
+          (
+            userId: r['user_id'] as String,
+            username: r['username'] as String,
+            displayName: r['display_name'] as String,
+            role: r['role'] as String,
+            since: r['created_at'] as int,
+          ),
+      ];
+
+  /// Nombre de la hucha, de su propia fila (el servidor no conoce las tablas, pero el nombre está en el documento).
+  String jarName(String jarId) {
+    final r = _selRow.select([Scope.jar(jarId), 'jars', jarId]);
+    if (r.isEmpty) return '';
+    final d = jsonDecode(r.first['data'] as String);
+    return d is Map && d['name'] is String ? d['name'] as String : '';
+  }
+
+  /// Todas las huchas con algún miembro: nombre, filas, último cambio y si está borrada en la app.
+  List<({String jarId, String name, int rows, int? lastChange, bool deleted})> jars() {
+    final stats = {
+      for (final r in db.select("SELECT scope, COUNT(*) AS n, MAX(updated_at) AS last FROM rows WHERE scope LIKE 'j:%' GROUP BY scope"))
+        Scope.idOf(r['scope'] as String): (r['n'] as int, r['last'] as int?),
+    };
+    return [
+      for (final r in db.select('SELECT DISTINCT jar_id FROM members ORDER BY jar_id'))
+        () {
+          final id = r['jar_id'] as String;
+          final row = _selRow.select([Scope.jar(id), 'jars', id]);
+          final data = row.isEmpty ? null : jsonDecode(row.first['data'] as String) as Map;
+          return (
+            jarId: id,
+            name: (data?['name'] as String?) ?? '',
+            rows: stats[id]?.$1 ?? 0,
+            lastChange: stats[id]?.$2,
+            deleted: data?['deleted_at'] != null,
+          );
+        }(),
+    ];
+  }
+
+  /// Borra la hucha del servidor: sus miembros, sus filas y sus invitaciones. Desaparece de todos los dispositivos.
+  void deleteJar(String jarId) => transaction(() {
+        db.execute('DELETE FROM members WHERE jar_id = ?', [jarId]);
+        db.execute('DELETE FROM rows WHERE scope = ?', [Scope.jar(jarId)]);
+        db.execute('UPDATE invites SET cancelled_at = ? WHERE jar_id = ? AND used_at IS NULL AND cancelled_at IS NULL', [_now(), jarId]);
+      });
+
+  /// Qué pasaría al borrar a un usuario: huchas compartidas que hay que pasar a otro y huchas solo suyas que se borran.
+  ({List<String> sharedOwned, List<String> soloOwned}) userImpact(String userId) {
+    final shared = <String>[], solo = <String>[];
+    for (final j in jarsOf(userId).where((j) => j.role == 'owner')) {
+      (membersOf(j.jarId).length > 1 ? shared : solo).add(j.jarId);
+    }
+    return (sharedOwned: shared, soloOwned: solo);
+  }
+
+  /// Borra un usuario: [newOwners] dice a quién pasa cada hucha compartida suya (si falta, al editor más antiguo, o al
+  /// miembro más antiguo); las huchas solo suyas se borran. Sus dispositivos, filas personales y errores, también.
+  void deleteUser(String userId, {Map<String, String> newOwners = const {}}) {
+    final impact = userImpact(userId);
+    transaction(() {
+      for (final jar in impact.sharedOwned) {
+        final others = membersOf(jar).where((m) => m.userId != userId).toList();
+        final chosen = newOwners[jar];
+        final target = others.where((m) => m.userId == chosen).firstOrNull ??
+            others.where((m) => m.role == 'editor').firstOrNull ??
+            others.first;
+        db.execute("UPDATE members SET role = 'owner' WHERE jar_id = ? AND user_id = ?", [jar, target.userId]);
+      }
+      for (final jar in impact.soloOwned) {
+        db.execute('DELETE FROM members WHERE jar_id = ?', [jar]);
+        db.execute('DELETE FROM rows WHERE scope = ?', [Scope.jar(jar)]);
+      }
+      db.execute('DELETE FROM members WHERE user_id = ?', [userId]);
+      db.execute('DELETE FROM rows WHERE scope = ?', [Scope.user(userId)]);
+      db.execute('DELETE FROM devices WHERE user_id = ?', [userId]);
+      db.execute('DELETE FROM client_logs WHERE user_id = ?', [userId]);
+      db.execute('DELETE FROM admin_sessions WHERE user_id = ?', [userId]);
+      db.execute('DELETE FROM users WHERE id = ?', [userId]);
+    });
+  }
+
+  int adminCount() => db.select('SELECT COUNT(*) AS n FROM users WHERE is_admin = 1 AND disabled_at IS NULL').first['n'] as int;
+
+  void setAdmin(String userId, bool admin) => db.execute('UPDATE users SET is_admin = ? WHERE id = ?', [admin ? 1 : 0, userId]);
+
+  void renameUser(String userId, {String? username, String? displayName}) {
+    if (username != null) db.execute('UPDATE users SET username = ? WHERE id = ?', [username, userId]);
+    if (displayName != null) db.execute('UPDATE users SET display_name = ? WHERE id = ?', [displayName, userId]);
+  }
+
   List<({String jarId, String role})> jarsOf(String userId) => [
         for (final r in db.select('SELECT jar_id, role FROM members WHERE user_id = ? ORDER BY created_at', [userId]))
           (jarId: r['jar_id'] as String, role: r['role'] as String),
@@ -298,11 +435,152 @@ class Store {
 
   int rowCount() => db.select('SELECT COUNT(*) AS n FROM rows').first['n'] as int;
 
+  /// Espacio libre dentro del fichero (tras borrar filas): se recupera compactando.
+  int reclaimableBytes() {
+    final free = db.select('PRAGMA freelist_count').first.values.first as int;
+    final page = db.select('PRAGMA page_size').first.values.first as int;
+    return free * page;
+  }
+
+  /// Compacta la base (VACUUM) para que el fichero encoja tras borrar mucho. Devuelve los bytes recuperados.
+  int compact() {
+    final before = reclaimableBytes();
+    db.execute('VACUUM');
+    db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+    return before;
+  }
+
   /// Copia coherente del fichero (aunque se esté usando).
   void backupTo(String path) {
     final f = File(path);
     if (f.existsSync()) f.deleteSync();
     db.execute('VACUUM INTO ?', [path]);
+  }
+
+  // ───────────── Invitaciones ─────────────
+
+  /// Código legible de 8 caracteres (sin 0/O ni 1/I/L para que no se confundan al dictarlo).
+  static String newInviteCode() {
+    const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    final b = randomBytes(8);
+    return String.fromCharCodes([for (final x in b) abc.codeUnitAt(x % abc.length)]);
+  }
+
+  ({String code, int expiresAt}) createInvite({required String kind, String? jarId, String? role, required String createdBy, required Duration valid}) {
+    final code = newInviteCode();
+    final exp = _now() + valid.inMilliseconds;
+    db.execute('INSERT INTO invites (code, kind, jar_id, role, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [code, kind, jarId, role, createdBy, _now(), exp]);
+    return (code: code, expiresAt: exp);
+  }
+
+  /// Una invitación vigente (sin usar, sin anular y sin caducar).
+  ({String code, String kind, String? jarId, String? role, String createdBy})? validInvite(String code) {
+    final r = db.select('SELECT * FROM invites WHERE code = ? AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?',
+        [code.trim().toUpperCase().replaceAll(RegExp(r'[\s-]'), ''), _now()]);
+    if (r.isEmpty) return null;
+    final x = r.first;
+    return (code: x['code'] as String, kind: x['kind'] as String, jarId: x['jar_id'] as String?, role: x['role'] as String?,
+        createdBy: x['created_by'] as String);
+  }
+
+  void useInvite(String code, String userId) =>
+      db.execute('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ?', [userId, _now(), code]);
+
+  void cancelInvite(String code) => db.execute('UPDATE invites SET cancelled_at = ? WHERE code = ? AND used_at IS NULL', [_now(), code]);
+
+  List<Map<String, Object?>> invites({String? jarId, int limit = 200}) => [
+        for (final r in db.select('''
+          SELECT i.*, c.username AS creator, u.username AS user FROM invites i
+          LEFT JOIN users c ON c.id = i.created_by LEFT JOIN users u ON u.id = i.used_by
+          ${jarId == null ? '' : 'WHERE i.jar_id = ?'} ORDER BY i.created_at DESC LIMIT ?''', [?jarId, limit]))
+          {
+            'code': r['code'],
+            'kind': r['kind'],
+            'jarId': r['jar_id'],
+            'jarName': r['jar_id'] == null ? null : jarName(r['jar_id'] as String),
+            'role': r['role'],
+            'createdBy': r['creator'] ?? '',
+            'createdAt': r['created_at'],
+            'expiresAt': r['expires_at'],
+            'usedBy': r['user'],
+            'usedAt': r['used_at'],
+            'state': r['used_at'] != null
+                ? 'used'
+                : r['cancelled_at'] != null
+                    ? 'cancelled'
+                    : (r['expires_at'] as int) <= _now()
+                        ? 'expired'
+                        : 'active',
+          },
+      ];
+
+  // ───────────── Sesiones del panel ─────────────
+
+  void addAdminSession(String tokenHash, String userId, Duration valid) {
+    db.execute('DELETE FROM admin_sessions WHERE expires_at < ?', [_now()]);
+    db.execute('INSERT INTO admin_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
+        [tokenHash, userId, _now(), _now() + valid.inMilliseconds]);
+  }
+
+  /// El administrador de esa sesión, si sigue vigente y sigue siendo administrador activo.
+  User? adminBySession(String tokenHash) {
+    final r = db.select('''
+      SELECT u.* FROM admin_sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_admin = 1 AND u.disabled_at IS NULL''', [tokenHash, _now()]);
+    return r.isEmpty ? null : _user(r.first);
+  }
+
+  void removeAdminSession(String tokenHash) => db.execute('DELETE FROM admin_sessions WHERE token_hash = ?', [tokenHash]);
+
+  // ───────────── Registro de administración ─────────────
+
+  void audit(String? userId, String action, {String target = '', String detail = ''}) {
+    db.execute('INSERT INTO admin_audit (id, at, user_id, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)',
+        [newId(), _now(), userId, action, target, detail]);
+    db.execute('DELETE FROM admin_audit WHERE at < ?', [_now() - 365 * 86400000]);
+  }
+
+  List<Map<String, Object?>> auditLog({int limit = 200}) => [
+        for (final r in db.select('''
+          SELECT a.*, u.username FROM admin_audit a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.at DESC LIMIT ?''', [limit]))
+          {'at': r['at'], 'user': r['username'] ?? '', 'action': r['action'], 'target': r['target'], 'detail': r['detail']},
+      ];
+
+  // ───────────── Ajustes guardados ─────────────
+
+  String? setting(String key) => db.select('SELECT value FROM settings WHERE key = ?', [key]).firstOrNull?['value'] as String?;
+
+  void setSetting(String key, String? value) => value == null
+      ? db.execute('DELETE FROM settings WHERE key = ?', [key])
+      : db.execute('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [key, value]);
+
+  // ───────────── Recuperar una copia en caliente ─────────────
+
+  /// Tablas que no vuelven atrás al recuperar una copia: la configuración, las sesiones del panel y su registro.
+  static const _keepOnRestore = {'settings', 'admin_sessions', 'admin_audit'};
+
+  /// Pone el contenido de la copia [path] (ya comprobada y al día con el esquema) en la base abierta, en una sola
+  /// transacción. Conserva el identificador del servidor y lo de [_keepOnRestore]; época nueva.
+  void restoreFrom(String path) {
+    final id = serverId;
+    db.execute('ATTACH DATABASE ? AS r', [path]);
+    try {
+      transaction(() {
+        final tables = [
+          for (final r in db.select("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
+            r['name'] as String,
+        ].where((n) => !_keepOnRestore.contains(n));
+        for (final tb in tables) {
+          db.execute('DELETE FROM main."$tb"');
+          db.execute('INSERT INTO main."$tb" SELECT * FROM r."$tb"');
+        }
+        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('server_id', ?)", [id]);
+        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('epoch', ?)", [newId()]);
+      });
+    } finally {
+      db.execute('DETACH DATABASE r');
+    }
   }
 
   static int _now() => DateTime.now().millisecondsSinceEpoch;

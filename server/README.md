@@ -4,9 +4,9 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.4**: sincroniza las huchas de cada usuario entre sus dispositivos (también con la app cerrada, si se activa).
-> Compartir una hucha con otras personas y la gestión de dispositivos y usuarios desde la app llegarán en las
-> próximas versiones.
+> **0.9.6**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
+> (usuarios, huchas, invitaciones, copias y compactar la base).
 
 ## Instalar
 
@@ -15,8 +15,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.4-linux-x64.tar.gz
-   cd tupucash-server-0.9.4-linux-x64
+   tar xzf tupucash-server-0.9.6-linux-x64.tar.gz
+   cd tupucash-server-0.9.6-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -63,6 +63,45 @@ mismo servidor (y la huella de cada una).
 Desde ese momento sincroniza sola: al abrir la app, al volver a ella, unos segundos después de cada cambio y cada
 5 minutos. Funciona sin conexión: lo que apuntes se sube cuando haya red.
 
+## Compartir una hucha
+
+En la app, **Ajustes → Esta hucha → Miembros** (o *Más → Hucha → Miembros*):
+
+- **Invitar por nombre de usuario** a alguien que ya tenga usuario en el servidor, o **crear un código** de invitación
+  (8 letras y números, un solo uso, caduca a los 7 días) para pasarlo por mensaje. Quien lo recibe va a *Más →
+  Sincronizar → «Tengo un código»*.
+- Roles: **propietario** (gestiona los miembros y puede borrar la hucha), **editor** (apunta y edita) y **solo
+  lectura** (solo ve; la app no deja apuntar y el servidor rechaza cualquier cambio).
+- El propietario cambia roles, quita a alguien o pasa la propiedad; los demás pueden salir. A quien sale o se quita, la
+  hucha le desaparece de sus dispositivos en la siguiente sincronización (sin tocar sus otras huchas).
+- En una hucha compartida se ve quién apuntó cada movimiento, y cada uno elige el color con el que la ve.
+
+Con el registro cerrado, alguien nuevo se da de alta con un **código de alta** (se crean en el panel): en la app, al
+conectar, *Crear cuenta* y escribe el código.
+
+## Panel de administración
+
+En el navegador: **`https://<servidor>:8444`** (otro puerto que la sincronización, para no tener que exponerlo). Entran
+solo los **administradores**, con su usuario y contraseña. Tiene el mismo aspecto que la app y está en español e inglés.
+
+- **Resumen**: versión, tiempo encendido, espacio libre, tamaño de la base, usuarios, dispositivos, huchas, última copia
+  y errores nuevos de las apps.
+- **Usuarios**: crear, renombrar, cambiar la contraseña, dar o quitar administrador, desactivar, borrar (sus huchas
+  compartidas pasan a otro miembro; las que solo son suyas se borran, avisando antes) y cerrar sesión en sus
+  dispositivos.
+- **Huchas**: todas, con sus miembros y roles; añadir o quitar miembros, cambiar roles, pasar la propiedad y borrar.
+- **Invitaciones**: códigos de alta (con o sin hucha) y para entrar en una hucha; anularlos.
+- **Copias**: hacer una ahora, descargar, subir y **recuperar en caliente** (sin parar el servidor); cuántas se
+  guardan y a qué hora; y **compactar la base de datos**.
+- **Errores de las apps**: lo que envían las apps cuando algo falla (anónimo), por dispositivo.
+- **Configuración**: registro abierto, nivel de registro, copias (cuántas y a qué hora) y caducidad de las invitaciones.
+  Las variables de entorno son solo el valor inicial: lo que cambies en el panel manda (y se guarda en la base).
+- **Registro**: quién hizo qué y cuándo en el panel.
+
+Por defecto **solo se entra desde la red de casa** (IPs privadas, VPN incluidas). Con `TUPUCASH_ADMIN_ALLOW` se elige:
+`private`, una lista de IPs o rangos (`192.168.1.0/24,10.8.0.5`), `any` u `off` (panel apagado). Usa el mismo
+certificado que la sincronización: el navegador avisará de que es propio la primera vez.
+
 ## Opciones
 
 | Opción | Variable | Por defecto | |
@@ -73,9 +112,13 @@ Desde ese momento sincroniza sola: al abrir la app, al volver a ella, unos segun
 | `--tls` | `TUPUCASH_TLS` | `self-signed` | `self-signed`: certificado propio · `files`: el tuyo · `off`: sin cifrar |
 | `--cert`, `--key` | `TUPUCASH_TLS_CERT`, `TUPUCASH_TLS_KEY` | | Certificado y clave PEM (con `files`) |
 | `--name` | `TUPUCASH_TLS_NAMES` | `localhost` | Nombres o IPs para el certificado propio |
-| `--registration` | `TUPUCASH_REGISTRATION` | no | Que cualquiera pueda crearse una cuenta |
-| `--backup-keep` | `TUPUCASH_BACKUP_KEEP` | `14` | Copias diarias que se guardan |
-| `--log` | `TUPUCASH_LOG` | `info` | Registro: `off`, `info` (una línea por petición) o `debug` (con desglose por tabla) |
+| `--registration` | `TUPUCASH_REGISTRATION` | no | Que cualquiera pueda crearse una cuenta (o desde el panel) |
+| `--backup-keep` | `TUPUCASH_BACKUP_KEEP` | `14` | Copias diarias que se guardan (o desde el panel) |
+| `--backup-hour` | `TUPUCASH_BACKUP_HOUR` | `3` | Hora de la copia diaria (o desde el panel) |
+| `--log` | `TUPUCASH_LOG` | `info` | Registro: `off`, `info` (una línea por petición) o `debug` (con desglose por tabla); o desde el panel |
+| `--admin-port` | `TUPUCASH_ADMIN_PORT` | `8444` | Puerto del panel de administración |
+| `--admin-bind` | `TUPUCASH_ADMIN_BIND` | `0.0.0.0` | Dirección del panel |
+| `--admin-allow` | `TUPUCASH_ADMIN_ALLOW` | `private` | Quién entra al panel: `private`, IPs/rangos, `any` u `off` |
 | | `TUPUCASH_ADMIN_USER`, `TUPUCASH_ADMIN_PASSWORD` | | Crea el administrador al arrancar si no hay usuarios |
 
 **Acceso desde fuera de casa**: lo que prefieras. Con una VPN (WireGuard, Tailscale…) no hay que abrir nada. Si lo
@@ -92,10 +135,12 @@ tupucash-server user list
 tupucash-server user disable <nombre>          # y cierra todas sus sesiones
 tupucash-server backup                          # copia ahora
 tupucash-server restore [copia.sqlite]          # recuperar una copia (con el servidor parado); sin indicarla, elegir
+tupucash-server logs [--device <id>]            # errores que han enviado las apps
 tupucash-server fingerprint
 ```
 
-Con systemd: `sudo -u tupucash tupucash-server <orden> --data /var/lib/tupucash`. Con Docker:
+Casi todo esto se hace también desde el **panel de administración**. Con systemd:
+`sudo -u tupucash tupucash-server <orden>` (encuentra solo los datos en `/var/lib/tupucash`). Con Docker:
 `docker compose -f server/deploy/docker-compose.yml exec tupucash /opt/tupucash/bin/tupucash_server <orden>`.
 
 ## Registro (para depurar)
@@ -113,7 +158,8 @@ fallidos llevan la IP, por seguridad. Se puede compartir tal cual para pedir ayu
 
 ## Copias de seguridad
 
-Cada día hace una copia de la base en `<datos>/backups` y guarda las 14 últimas. Para volver a una:
+Cada día hace una copia de la base en `<datos>/backups` y guarda las 14 últimas. Lo más cómodo para volver a una es el
+**panel de administración** (*Copias → Recuperar*), sin parar el servidor. Desde la terminal:
 
 ```sh
 sudo systemctl stop tupucash-server
@@ -132,7 +178,9 @@ recuperada se vuelve a subir desde él.
 
 - Contraseñas con **Argon2id**; tras 5 intentos fallidos en 15 minutos (por usuario o por IP) hay que esperar.
 - Cada dispositivo tiene su propia sesión; en el servidor solo se guarda la huella (SHA-256) de cada token.
-- Cada usuario solo ve sus huchas y sus ajustes.
+- Cada usuario solo ve sus huchas (y las que le comparten, con el rol que le den) y sus ajustes.
+- Panel de administración en otro puerto, solo para administradores y por defecto solo desde la red de casa; sesión en
+  una cookie segura de 12 h, protección contra peticiones falsificadas y registro de cada acción.
 - Certificado propio ECDSA P-256 que la app fija la primera vez: si cambiara, la app deja de conectarse y avisa.
 - En el móvil, la sesión se guarda aparte de la base de datos: no viaja en las copias de seguridad ni en la copia del
   sistema de Android.

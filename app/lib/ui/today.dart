@@ -5,7 +5,9 @@ import '../core/ids.dart';
 import '../core/money.dart';
 import '../data/repository.dart';
 import '../l10n/strings.dart';
+import '../l10n/sync_strings.dart';
 import '../state/providers.dart';
+import '../state/sharing.dart';
 import 'calendar.dart';
 import 'debts.dart';
 import 'jar_picker.dart';
@@ -108,6 +110,23 @@ class TodayPage extends ConsumerWidget {
         ]),
         const SizedBox(height: 10),
         const Align(alignment: Alignment.centerLeft, child: GuideTarget('today.jar', child: JarChip(maxWidth: 220))),
+        if (!ref.watch(canEditJarProvider)) ...[
+          const SizedBox(height: 10),
+          Panel(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            radius: 18,
+            child: Row(children: [
+              Icon(Icons.visibility_rounded, color: T.textDim, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text.rich(TextSpan(children: [
+                  TextSpan(text: '${s.readOnly} · ', style: T.tx(13, FontWeight.w800, T.text)),
+                  TextSpan(text: s.readOnlyJar, style: T.tx(13, FontWeight.w500, T.textDim)),
+                ])),
+              ),
+            ]),
+          ),
+        ],
         if (showSummary) ...[
           const SizedBox(height: 14),
           SummaryPanel(income: totals.income, expense: totals.expense, currency: cur),

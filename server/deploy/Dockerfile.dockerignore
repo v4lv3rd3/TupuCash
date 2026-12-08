@@ -1,6 +1,12 @@
 *
 !packages/core
 !server
+!app
+app/build
+app/.dart_tool
+app/android
+app/test
+app/tool
 server/build
 server/.dart_tool
 packages/core/.dart_tool

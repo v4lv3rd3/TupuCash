@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/db.dart';
 import '../l10n/strings.dart';
+import '../l10n/sync_strings.dart';
 import '../state/providers.dart';
+import '../state/sharing.dart';
 import 'theme.dart';
 import 'guide.dart';
 import 'widgets.dart';
@@ -154,7 +156,16 @@ Future<void> showJarPicker(BuildContext context, WidgetRef ref) async {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(j.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(16, FontWeight.w800, on ? acc.light : T.text)),
-                  Text(on ? '${s.inUse} · ${j.baseCurrency}' : j.baseCurrency, style: T.tx(12, FontWeight.w600, on ? acc.light : T.textDim)),
+                  Text(
+                      [
+                        if (on) s.inUse,
+                        j.baseCurrency,
+                        // Compartida: con tu rol (las demás son solo tuyas).
+                        if (ref.read(jarAccessProvider)[j.id]?.shared ?? false) '${s.sharedJar} · ${s.roleName(ref.read(jarAccessProvider)[j.id]!.role)}',
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: T.tx(12, FontWeight.w600, on ? acc.light : T.textDim)),
                 ]),
               ),
               if (on) Icon(Icons.check_circle_rounded, color: acc.light, size: 22),
@@ -248,7 +259,7 @@ Future<bool> deleteJarConfirmed(BuildContext context, WidgetRef ref, Jar jar) as
     await settings.setJar(next);
   }
   await repo.deleteJar(jar.id);
-  messenger.showSnackBar(SnackBar(content: Text(s.jarDeleted)));
+  messenger.showSnackBar(notice(s.jarDeleted, kind: NoticeKind.success));
   return true;
 }
 
@@ -283,7 +294,8 @@ class JarsPage extends ConsumerWidget {
           if (j.id == current) {
             await ref.read(settingsProvider.notifier).setAccent(key);
           } else {
-            await repo.setJarColor(j.id, T.jarAccentKeys.indexOf(key));
+            await repo.setJarColor(j.id, T.jarAccentKeys.indexOf(key), shared: ref.read(jarAccessProvider)[j.id]?.shared ?? false);
+            ref.read(personalJarColorsProvider.notifier).put(j.id, T.jarAccentKeys.indexOf(key));
           }
         case 'delete':
           await deleteJarConfirmed(context, ref, j);
