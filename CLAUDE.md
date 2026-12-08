@@ -1,0 +1,45 @@
+# TupuCash
+
+App de finanzas personales para Android (Flutter) con servidor propio autoalojable (Dart) y panel de administración
+web. Fuente de verdad del diseño: `docs/SPEC.md` y `docs/DATA_MODEL.md`.
+
+## Estructura
+
+- `packages/core`: protocolo de sincronización compartido (`Scope`, `Hlc`, `SyncChange`).
+- `server/`: servidor (shelf, sqlite3), panel en otro puerto, actualizador firmado. `server/deploy/`: install.sh,
+  unidades systemd, Docker.
+- `app/`: Flutter (drift, Riverpod 3, `material_ui`). Panel web: `app/lib/admin_main.dart` + `app/lib/admin/`;
+  página de entrada HTML en `app/web/login.html`.
+
+## Comandos
+
+- Entorno: `export ANDROID_HOME=~/sdk/android PATH=~/sdk/flutter/bin:$PATH`
+- App: `cd app && flutter analyze && flutter test` (pruebas en dispositivo: `integration_test/`)
+- Servidor: `cd server && dart analyze && dart test` · Núcleo: `cd packages/core && dart test`
+- Panel web: `server/tool/build_admin_web.sh` · Paquetes del servidor: `server/tool/package.sh`
+- Capturas del panel a 3 tamaños: `SHOTS_DIR=<dir> flutter test test/admin_panel_test.dart`
+- Código generado de drift: `dart run build_runner build --delete-conflicting-outputs`
+
+## Reglas de código
+
+- Comentarios y documentación en español. Textos de la app en `app/lib/l10n/` (es/en); del panel en
+  `app/lib/admin/admin_strings.dart`.
+- Avisos con `notice(texto, kind:)` de `ui/kit.dart` (info, success, warning, error); nunca un SnackBar a pelo.
+- Esquema de la app: subir `schemaVersion` con su migración y prueba; tablas sincronizadas con `SyncColumns`.
+  Esquema del servidor: `Store.schemaVersion` con migración.
+- Si cambian los disparadores de sincronización, subir `SyncDb.triggersVersion` (se rehacen al arrancar). En
+  disparadores, nada de `INSERT OR REPLACE` (dentro de un «upsert» SQLite lo anula): usar `ON CONFLICT … DO UPDATE`.
+- Nada de lo que llega de fuera sin tope: cuerpos (`server/lib/src/limits.dart`), respuestas (`app/lib/data/net.dart`),
+  ficheros y nombres de fichero. La app solo habla https.
+- Interfaz: comprobar en móvil estrecho con letra 1.3, móvil normal y tablet/escritorio; nada cortado ni partido.
+- Pruebas de widgets: las escrituras en la base, dentro de `tester.runAsync`; no usar `watch` de drift sobre prefs en
+  notifiers (bloquea el tiempo simulado).
+- Cada fallo arreglado lleva su prueba; los de seguridad, en `server/test/hardening_test.dart`.
+
+## Versiones
+
+- Cada versión es el siguiente parche (0.9.11, 0.9.12…); nunca cuatro números.
+- `appVersion` (`app/lib/data/updates.dart`) = versión de `app/pubspec.yaml` (lo comprueba un test);
+  `serverVersion` en `server/lib/src/version.dart`.
+- `SHA256SUMS.txt` de cada versión va firmado (`SHA256SUMS.txt.sig`); clave pública en
+  `server/deploy/tupucash-release.pub` (igual a la de `update.dart`, lo comprueba un test).

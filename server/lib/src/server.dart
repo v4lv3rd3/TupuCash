@@ -23,7 +23,9 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
   restrictFile(cfg.dbPath);
   final settings = ServerSettings(store, fixed: cfg.fixedSettings);
   final log = ServerLog(level: settings.logLevel);
-  final api = Api(store, settings: settings, log: log, setupAllow: IpAllow.parse(ServerConfig.env('SETUP_ALLOW') ?? 'private'));
+  final proxies = IpAllow.parse(cfg.trustedProxies);
+  final api = Api(store,
+      settings: settings, log: log, setupAllow: IpAllow.parse(ServerConfig.env('SETUP_ALLOW') ?? 'private'), trustedProxies: proxies);
   final material = switch (cfg.tls) {
     TlsMode.selfSigned => loadOrCreateSelfSigned(cfg.dataDir, names: cfg.tlsNames),
     TlsMode.files => loadFiles(cfg.certFile ?? (throw ArgumentError('Falta --cert')), cfg.keyFile ?? (throw ArgumentError('Falta --key'))),
@@ -42,6 +44,7 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
   if (material != null) stdout.writeln('Huella del certificado (SHA-256): ${material.fingerprint}');
   stdout.writeln('Registro: ${settings.logLevel.name} (sin contraseñas, tokens, nombres ni contenido de las filas)');
   if (cfg.tls == TlsMode.off) stdout.writeln('AVISO: sin cifrar. Úsalo solo detrás de un proxy con HTTPS o en una red de confianza.');
+  if (!proxies.off) stdout.writeln('Proxies de confianza: ${cfg.trustedProxies} (se usa la IP de X-Forwarded-For)');
 
   // Panel de administración, en su propio puerto (para no tener que exponerlo junto a la sincronización).
   final allow = IpAllow.parse(cfg.adminAllow);
@@ -55,6 +58,7 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
         webDir: cfg.adminWebDir ?? _bundledAdminWeb(),
         log: log,
         allow: allow,
+        trustedProxies: proxies,
         secureCookie: material != null);
     admin = material == null
         ? await io.serve(adminApi.handler, cfg.adminBind, cfg.adminPort)

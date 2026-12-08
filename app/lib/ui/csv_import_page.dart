@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -18,17 +17,13 @@ import 'import_page.dart';
 import 'jar_picker.dart' show replaceEmptyJar;
 import 'money_pro_repair_page.dart';
 import 'balance.dart';
+import 'pick_file.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'guide.dart';
 
 typedef PickFile = Future<(String name, List<int> bytes)?> Function();
 
-Future<(String, List<int>)?> _defaultPick() async {
-  final files = await FilePicker.pickFiles(type: FileType.any);
-  if (files.isEmpty) return null;
-  return (files.first.name, await files.first.readAsBytes());
-}
 
 /// Más → Importar: CSV genérico o desde otra app (Money Pro, Monefy).
 class ImportPage extends StatelessWidget {
@@ -140,7 +135,7 @@ class _CsvImportPageState extends ConsumerState<CsvImportPage> {
   Future<void> _pick() async {
     final s = context.s;
     setState(() => error = null);
-    final f = await (widget.pickFile ?? _defaultPick)();
+    final f = await (widget.pickFile ?? () => pickFileBytes(context))();
     if (f == null) return;
     final text = decodeCsvBytes(f.$2);
     final base = f.$1.replaceAll(RegExp(r'\.[^.]*$'), '');

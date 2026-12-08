@@ -162,6 +162,8 @@ class MoneyProBackup {
     await file.writeAsBytes(dbEntry.value, flush: true);
     final db = sqlite3.open(file.path, mode: OpenMode.readOnly);
     try {
+      // Un fichero ajeno: que su esquema (vistas, disparadores) no pueda ejecutar funciones al leerlo.
+      db.execute('PRAGMA trusted_schema = OFF');
       return _read(db, profile, attachments);
     } finally {
       db.close();

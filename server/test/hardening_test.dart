@@ -94,8 +94,10 @@ void main() {
     await setup();
     final token = await _login(api);
     final t = Hlc(DateTime.now().millisecondsSinceEpoch, 0, 'dev1');
-    SyncChange c(String scope, String table, String id, Map<String, Object?> d) =>
-        SyncChange(scope: scope, table: table, id: id, row: SyncRow(d, {for (final k in d.keys) k: t.toString()}));
+    SyncChange c(String scope, String table, String id, Map<String, Object?> d) {
+      d = {if (table != 'jars') 'jar_id': Scope.idOf(scope), ...d};
+      return SyncChange(scope: scope, table: table, id: id, row: SyncRow(d, {for (final k in d.keys) k: t.toString()}));
+    }
     var (s, b) = await send(api.handler, 'POST', '/api/sync/push',
         json: {
           'protocol': syncProtocolVersion,
@@ -238,6 +240,139 @@ void main() {
       l.fail(['u:$i']);
     }
     expect(l.size, lessThanOrEqualTo(LoginLimiter.maxKeys + 1));
+  });
+
+  test('filas que dicen ser de otra hucha se rechazan', () async {
+    await setup();
+    final token = await _login(api);
+    final t = Hlc(DateTime.now().millisecondsSinceEpoch, 0, 'dev1');
+    SyncChange c(String scope, String table, String id, Map<String, Object?> d) =>
+        SyncChange(scope: scope, table: table, id: id, row: SyncRow(d, {for (final k in d.keys) k: t.toString()}));
+    final (s, b) = await send(api.handler, 'POST', '/api/sync/push',
+        json: {
+          'protocol': syncProtocolVersion,
+          'changes': [
+            c(Scope.jar('J'), 'jars', 'J', {'name': 'Casa'}).toJson(),
+            c(Scope.jar('J'), 'transactions', 'T1', {'jar_id': 'J', 'note': 'bien'}).toJson(),
+            c(Scope.jar('J'), 'transactions', 'T2', {'jar_id': 'OTRA', 'note': 'mal'}).toJson(),
+            c(Scope.jar('J'), 'jars', 'OTRA', {'name': 'mal'}).toJson(),
+            c(Scope.jar('J'), 'transactions', 'T3', {'note': 'sin hucha'}).toJson(),
+          ],
+        },
+        headers: {'authorization': 'Bearer $token'});
+    expect(s, 200, reason: b);
+    final r = jsonDecode(b);
+    expect(r['accepted'], 2);
+    expect({for (final x in r['rejected'] as List) x['id']: x['reason']}, {'T2': 'invalid', 'OTRA': 'invalid', 'T3': 'invalid'});
+  });
+
+  test('tope de filas por hucha y de invitaciones vigentes', () async {
+    final small = Api(store, hasher: PasswordHasher.fast, maxRowsPerScope: 3);
+    await setup();
+    final token = await _login(api);
+    final t = Hlc(DateTime.now().millisecondsSinceEpoch, 0, 'dev1');
+    Map<String, Object?> c(String table, String id) =>
+        SyncChange(scope: Scope.jar('J'), table: table, id: id, row: SyncRow({'name': id, 'jar_id': 'J'}, {'name': t.toString(), 'jar_id': t.toString()})).toJson();
+    var (s, b) = await send(small.handler, 'POST', '/api/sync/push',
+        json: {'protocol': syncProtocolVersion, 'changes': [c('jars', 'J'), c('accounts', 'A1'), c('accounts', 'A2'), c('accounts', 'A3')]},
+        headers: {'authorization': 'Bearer $token'});
+    var r = jsonDecode(b);
+    expect(r['accepted'], 3, reason: b);
+    expect((r['rejected'] as List).single, {'table': 'accounts', 'id': 'A3', 'reason': 'quota'});
+    // Cambiar una fila que ya está sí se puede.
+    final t2 = Hlc(DateTime.now().millisecondsSinceEpoch, 1, 'dev1');
+    (s, b) = await send(small.handler, 'POST', '/api/sync/push',
+        json: {
+          'protocol': syncProtocolVersion,
+          'changes': [SyncChange(scope: Scope.jar('J'), table: 'accounts', id: 'A1', row: SyncRow({'name': 'x'}, {'name': t2.toString()})).toJson()],
+        },
+        headers: {'authorization': 'Bearer $token'});
+    r = jsonDecode(b);
+    expect(r['accepted'], 1, reason: b);
+
+    for (var i = 0; i < Api.maxActiveInvites; i++) {
+      (s, b) = await send(api.handler, 'POST', '/api/invites', json: {'kind': 'jar', 'jarId': 'J', 'role': 'editor'}, headers: {'authorization': 'Bearer $token'});
+      expect(s, 201, reason: b);
+    }
+    (s, b) = await send(api.handler, 'POST', '/api/invites', json: {'kind': 'jar', 'jarId': 'J', 'role': 'editor'}, headers: {'authorization': 'Bearer $token'});
+    expect(s, 429, reason: b);
+    expect(jsonDecode(b)['error'], 'quota');
+  });
+
+  test('el registro del panel no crece sin fin', () {
+    for (var i = 0; i < Store.maxAudit + 50; i++) {
+      store.audit(null, 'x', target: '$i');
+    }
+    expect(store.auditLog(limit: Store.maxAudit * 2).length, lessThanOrEqualTo(Store.maxAudit + 1));
+  });
+
+  group('detrás de un proxy', () {
+    Future<int> login(Handler h, String ip, {String? xff, String user = 'ana'}) async =>
+        (await send(h, 'POST', '/api/auth/login',
+                json: {'username': user, 'password': 'mal', 'device': {'name': 'm', 'platform': 'android'}},
+                ip: ip,
+                headers: {'x-forwarded-for': ?xff}))
+            .$1;
+
+    test('sin proxies de confianza, X-Forwarded-For no cuenta: no se puede fingir otra IP', () async {
+      await setup();
+      // Cambiando la cabecera en cada intento sigue siendo la misma IP: acaba bloqueada.
+      var last = 0;
+      for (var i = 0; i < 12; i++) {
+        last = await login(api.handler, '203.0.113.9', xff: '198.51.100.$i');
+      }
+      expect(last, 429);
+      // La primera cuenta tampoco se puede crear desde fuera diciendo ser de casa.
+      final fresh = Api(Store.memory(), hasher: PasswordHasher.fast);
+      final (s, _) = await send(fresh.handler, 'POST', '/api/auth/setup',
+          json: {'username': 'x', 'password': 'contraseña1'}, ip: '8.8.8.8', headers: {'x-forwarded-for': '192.168.1.5'});
+      expect(s, 403);
+    });
+
+    test('con proxy de confianza: cada cliente cuenta por separado y la cadena falsa no engaña', () async {
+      final behind = Api(store, hasher: PasswordHasher.fast, trustedProxies: IpAllow.parse('127.0.0.1'));
+      await setup();
+      // Muchos fallos de un cliente (detrás del proxy, probando nombres distintos) no bloquean a otro.
+      for (var i = 0; i < 12; i++) {
+        await login(behind.handler, '127.0.0.1', xff: '203.0.113.1', user: 'n$i');
+      }
+      expect(await login(behind.handler, '127.0.0.1', xff: '203.0.113.1', user: 'otro'), 429);
+      expect(await login(behind.handler, '127.0.0.1', xff: '203.0.113.2', user: 'otro'), 401, reason: 'otro cliente no queda bloqueado');
+      // Lo que el cliente ponga a la izquierda no cuenta: el proxy añade su IP real al final.
+      expect(await login(behind.handler, '127.0.0.1', xff: '198.51.100.7, 203.0.113.1', user: 'otro2'), 429);
+      // Una conexión directa que no es del proxy no puede usar la cabecera.
+      final c = Request('GET', Uri.parse('http://x/'),
+          headers: {'x-forwarded-for': '10.0.0.1', 'x-forwarded-proto': 'https'}, context: {'shelf.io.connection_info': _Conn('8.8.8.8')});
+      InternetAddress? seen;
+      bool? https;
+      await ClientIp.middleware(IpAllow.parse('127.0.0.1'))((q) {
+        seen = ClientIp.of(q);
+        https = ClientIp.forwardedHttps(q);
+        return Response.ok('');
+      })(c);
+      expect(seen!.address, '8.8.8.8');
+      expect(https, false);
+    });
+
+    test('panel: la lista de IPs mira al cliente real y la cookie es Secure si llegó por https', () async {
+      await setup();
+      final admin = AdminApi(store,
+          settings: ServerSettings(store),
+          backups: Backups(store, '${dir.path}/b'),
+          dataDir: dir.path,
+          hasher: PasswordHasher.fast,
+          trustedProxies: IpAllow.parse('127.0.0.1'),
+          secureCookie: false);
+      Future<Response> login(String xff, {String proto = 'https'}) async => admin.handler(Request('POST', Uri.parse('http://x/admin/api/login'),
+          body: jsonEncode({'username': 'ana', 'password': 'contraseña1'}),
+          headers: {'content-type': 'application/json', 'x-forwarded-for': xff, 'x-forwarded-proto': proto, AdminApi.csrfHeader: '1'},
+          context: {'shelf.io.connection_info': _Conn('127.0.0.1')}));
+      expect((await login('8.8.8.8')).statusCode, 403, reason: 'desde internet, aunque llegue por el proxy local');
+      final ok = await login('192.168.1.7');
+      expect(ok.statusCode, 200);
+      expect(ok.headers['set-cookie'], contains('Secure'));
+      expect((await login('192.168.1.7', proto: 'http')).headers['set-cookie'], isNot(contains('Secure')));
+    });
   });
 }
 

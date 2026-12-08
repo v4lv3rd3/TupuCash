@@ -41,6 +41,8 @@ Opciones de serve (o variables de entorno):
   --admin-bind <ip> Dirección del panel (TUPUCASH_ADMIN_BIND, 0.0.0.0)
   --admin-allow <x> Quién entra al panel: private (red de casa), any, off (apagado) o IPs y rangos
                    separados por comas, p. ej. 192.168.1.0/24,10.8.0.5 (TUPUCASH_ADMIN_ALLOW, private)
+  --trusted-proxies <x> Proxies (IPs o rangos) de los que se cree X-Forwarded-For/-Proto: así los límites de
+                   intentos y la lista del panel ven la IP real del cliente (TUPUCASH_TRUSTED_PROXIES, ninguno)
   --log <nivel>    off | info | debug (TUPUCASH_LOG, info; o desde el panel): una línea por petición; debug añade el
                    desglose por tabla. Nunca apunta contraseñas, tokens, nombres ni el contenido de las filas.
 
@@ -56,6 +58,7 @@ Future<void> main(List<String> argv) async {
     ..addOption('cert')
     ..addOption('key')
     ..addMultiOption('name')
+    ..addOption('trusted-proxies')
     ..addFlag('registration', defaultsTo: null)
     ..addOption('backup-keep')
     ..addOption('backup-hour')
@@ -182,6 +185,7 @@ Future<void> _serve(ArgResults a, String data) async {
     adminBind: a['admin-bind'] as String? ?? ServerConfig.env('ADMIN_BIND') ?? '0.0.0.0',
     adminAllow: a['admin-allow'] as String? ?? ServerConfig.env('ADMIN_ALLOW') ?? 'private',
     adminWebDir: ServerConfig.env('ADMIN_WEB'),
+    trustedProxies: a['trusted-proxies'] as String? ?? ServerConfig.env('TRUSTED_PROXIES') ?? 'off',
   );
   // Administrador inicial desde el entorno (Docker).
   final adminUser = ServerConfig.env('ADMIN_USER'), adminPass = ServerConfig.env('ADMIN_PASSWORD');

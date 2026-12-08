@@ -12,6 +12,7 @@ import 'update.dart';
 import 'backup.dart';
 import 'log.dart';
 import 'settings.dart';
+import 'client_ip.dart';
 import 'store.dart';
 import 'version.dart';
 
@@ -78,6 +79,9 @@ class AdminApi {
   final ServerLog log;
   final IpAllow allow;
 
+  /// Proxies de los que se cree `X-Forwarded-For` y `X-Forwarded-Proto` (por defecto ninguno).
+  final IpAllow trustedProxies;
+
   /// Carpeta con la web del panel (Flutter web compilado); sin ella se enseña un aviso.
   final String? webDir;
   final String dataDir;
@@ -106,10 +110,12 @@ class AdminApi {
       LoginLimiter? limiter,
       ServerLog? log,
       IpAllow? allow,
+      IpAllow? trustedProxies,
       this.secureCookie = true})
       : limiter = limiter ?? LoginLimiter(),
         log = log ?? ServerLog(level: LogLevel.off),
-        allow = allow ?? IpAllow.parse('private');
+        allow = allow ?? IpAllow.parse('private'),
+        trustedProxies = trustedProxies ?? IpAllow.parse('off');
 
   Handler get handler {
     final r = Router()
@@ -152,7 +158,7 @@ class AdminApi {
       ..post('/admin/api/update/check', _a(_checkUpdate))
       ..post('/admin/api/update/apply', _a(_applyUpdate))
       ..get('/admin/api/audit', _a((q, a) async => _json({'audit': store.auditLog()})));
-    return const Pipeline().addMiddleware(_ipCheck).addMiddleware(maxInFlight(64)).addMiddleware(_errors).addMiddleware(_headers).addHandler((q) async {
+    return const Pipeline().addMiddleware(ClientIp.middleware(trustedProxies)).addMiddleware(_ipCheck).addMiddleware(maxInFlight(64)).addMiddleware(_errors).addMiddleware(_headers).addHandler((q) async {
       if (q.url.path.startsWith('admin/api/')) return r.call(q);
       if (q.method != 'GET' && q.method != 'HEAD') return Response.notFound('');
       return _static(q);
@@ -162,9 +168,8 @@ class AdminApi {
   // ───────────── Infraestructura ─────────────
 
   Middleware get _ipCheck => (inner) => (q) {
-        final info = q.context['shelf.io.connection_info'] as HttpConnectionInfo?;
         // Sin información de conexión (tests): se trata como local.
-        final ip = info?.remoteAddress ?? InternetAddress.loopbackIPv4;
+        final ip = ClientIp.of(q) ?? InternetAddress.loopbackIPv4;
         if (!allow.allows(ip)) {
           log.info('panel: rechazado ${ip.address}');
           return Response.forbidden('');
@@ -219,8 +224,7 @@ class AdminApi {
     return v;
   }
 
-  static String _ip(Request q) =>
-      (q.context['shelf.io.connection_info'] as HttpConnectionInfo?)?.remoteAddress.address ?? 'local';
+  static String _ip(Request q) => ClientIp.text(q);
 
   String? _cookie(Request q) {
     for (final part in (q.headers['cookie'] ?? '').split(';')) {
@@ -272,7 +276,7 @@ class AdminApi {
     store.addAdminSession(tokenHash(token), user.id, sessionLength);
     _audit(user, 'login', detail: _ip(q));
     return _json({'user': user.toJson()}).change(headers: {
-      'set-cookie': '$cookieName=$token; Path=/; HttpOnly; SameSite=Strict; Max-Age=${sessionLength.inSeconds}${secureCookie ? '; Secure' : ''}',
+      'set-cookie': '$cookieName=$token; Path=/; HttpOnly; SameSite=Strict; Max-Age=${sessionLength.inSeconds}${secureCookie || ClientIp.forwardedHttps(q) ? '; Secure' : ''}',
     });
   }
 

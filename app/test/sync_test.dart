@@ -599,4 +599,48 @@ void main() {
     await a.db.close();
     await l.db.close();
   });
+
+  test('una fila mal formada en una hucha compartida no atasca la sincronización de los demás', () async {
+    final a = Device();
+    final casa = await a.repo.ensureDefaultJar('es');
+    final acc = await a.repo.createAccount(jarId: casa, name: 'Banco', group: 'available', currency: 'EUR', openingMinor: 0, locale: 'es');
+    final cat = (await a.db.select(a.db.categories).get()).firstWhere((c) => c.kind == 'expense').id;
+    await login(a, setup: true);
+    await a.sdb.enqueueAll();
+    await a.sync();
+    final anaApi = a.session.api();
+    await anaApi.call('POST', '/api/admin/users', {'username': 'luis', 'password': 'contraseña2'});
+    await anaApi.call('POST', '/api/jars/$casa/members', {'username': 'luis', 'role': 'editor'});
+
+    // Alguien (otra versión, un cliente roto o malintencionado) sube a «Casa» una fila a la que le faltan columnas
+    // obligatorias y otra con un reloj ilegible; además, Ana apunta un gasto normal.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final clk = '$now-0000-roto';
+    await anaApi.call('POST', '/api/sync/push', {
+      'protocol': syncProtocolVersion,
+      'changes': [
+        SyncChange(scope: Scope.jar(casa), table: 'transactions', id: 'roto-1', row: SyncRow({'id': 'roto-1', 'jar_id': casa, 'note': 'x'}, {'id': clk, 'jar_id': clk, 'note': clk})).toJson(),
+      ],
+    });
+    await a.repo.addIncomeExpense(jarId: casa, kind: 'expense', accountId: acc, currency: 'EUR', split: [(cat, 500)], date: '2026-12-01', note: 'pan');
+    await a.sync();
+
+    final l = Device();
+    await l.repo.ensureDefaultJar('es');
+    final probe = await SyncApi.probe(base);
+    final r = await SyncApi(base, pin: probe.fingerprint).login('luis', 'contraseña2', 'test');
+    l.session = SyncSession.fromLogin(base, probe.fingerprint, r, serverId: probe.serverId);
+    await l.sdb.install();
+    await l.sdb.enqueueAll();
+    final rep = await l.sync();
+    expect(rep.skipped, greaterThanOrEqualTo(1));
+    expect(rep.skippedRows.join(), contains('roto-1'));
+    expect(await l.count("SELECT COUNT(*) FROM transactions WHERE jar_id = '$casa' AND note = 'pan'"), 1, reason: 'lo bueno sí llega');
+    expect(await l.count("SELECT COUNT(*) FROM transactions WHERE id = 'roto-1'"), 0);
+    // Y la siguiente vez no vuelve a atascarse ni a fallar.
+    final rep2 = await l.sync();
+    expect(rep2.skipped, 0);
+    await a.db.close();
+    await l.db.close();
+  });
 }

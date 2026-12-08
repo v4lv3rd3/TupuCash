@@ -514,6 +514,9 @@ class Store {
 
   int rowCount() => db.select('SELECT COUNT(*) AS n FROM rows').first['n'] as int;
 
+  /// Filas de un alcance (usa el índice de la clave primaria).
+  int scopeRowCount(String scope) => db.select('SELECT COUNT(*) AS n FROM rows WHERE scope = ?', [scope]).first['n'] as int;
+
   /// Espacio libre dentro del fichero (tras borrar filas): se recupera compactando.
   int reclaimableBytes() {
     final free = db.select('PRAGMA freelist_count').first.values.first as int;
@@ -552,6 +555,11 @@ class Store {
         [code, kind, jarId, role, createdBy, _now(), exp]);
     return (code: code, expiresAt: exp);
   }
+
+  /// Invitaciones vigentes creadas por [userId].
+  int activeInvites(String userId) => db.select(
+      'SELECT COUNT(*) AS n FROM invites WHERE created_by = ? AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?',
+      [userId, _now()]).first['n'] as int;
 
   /// Una invitación vigente (sin usar, sin anular y sin caducar).
   ({String code, String kind, String? jarId, String? role, String createdBy})? validInvite(String code) {
@@ -614,10 +622,14 @@ class Store {
 
   // ───────────── Registro de administración ─────────────
 
+  static const maxAudit = 20000;
+
   void audit(String? userId, String action, {String target = '', String detail = ''}) {
     db.execute('INSERT INTO admin_audit (id, at, user_id, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)',
         [newId(), _now(), userId, action, target, detail]);
     db.execute('DELETE FROM admin_audit WHERE at < ?', [_now() - 365 * 86400000]);
+    // Y como mucho las últimas [maxAudit] entradas.
+    db.execute('DELETE FROM admin_audit WHERE rowid <= (SELECT rowid FROM admin_audit ORDER BY rowid DESC LIMIT 1 OFFSET ?)', [maxAudit]);
   }
 
   List<Map<String, Object?>> auditLog({int limit = 200}) => [

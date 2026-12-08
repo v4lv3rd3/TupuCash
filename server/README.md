@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.10**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.11**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base).
 
@@ -15,8 +15,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.10-linux-x64.tar.gz
-   cd tupucash-server-0.9.10-linux-x64
+   tar xzf tupucash-server-0.9.11-linux-x64.tar.gz
+   cd tupucash-server-0.9.11-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -129,12 +129,29 @@ certificado que la sincronización: el navegador avisará de que es propio la pr
 | `--admin-allow` | `TUPUCASH_ADMIN_ALLOW` | `private` | Quién entra al panel: `private`, IPs/rangos, `any` u `off` |
 | | `TUPUCASH_ADMIN_USER`, `TUPUCASH_ADMIN_PASSWORD` | | Crea el administrador al arrancar si no hay usuarios |
 | | `TUPUCASH_SETUP_ALLOW` | `private` | Desde dónde se puede crear la primera cuenta desde la app: `private`, IPs/rangos o `any` |
+| `--trusted-proxies` | `TUPUCASH_TRUSTED_PROXIES` | ninguno | IPs o rangos de tus proxies: solo de ellos se cree `X-Forwarded-For` y `X-Forwarded-Proto` |
 
 **Acceso desde fuera de casa**: lo que prefieras. Con una VPN (WireGuard, Tailscale…) no hay que abrir nada. Si lo
 expones a internet, mejor detrás de un proxy con un certificado de verdad (Caddy, nginx, Traefik) con `--tls off`
 escuchando solo en local (`--bind 127.0.0.1`), o con `--tls files` y tu certificado. En la app, una dirección con
 `https://` y sin puerto usa el 443. La app **solo se conecta cifrada** (`https`): `--tls off` es para ponerlo detrás de
 un proxy con HTTPS, no para conectarse sin cifrar.
+
+**Detrás de un proxy**, pon su IP en `TUPUCASH_TRUSTED_PROXIES` (p. ej. `127.0.0.1` si está en la misma máquina, o la
+IP del contenedor del proxy). Así el servidor ve la IP real de cada cliente: los límites de intentos fallidos van por
+cliente (si no, unos pocos fallos de cualquiera bloquearían a todos), la lista de IPs del panel mira quién se conecta
+de verdad (si no, todo lo que llega por el proxy parece de casa) y la cookie del panel va marcada `Secure` cuando se
+entra por https. De cualquier otra IP esas cabeceras se ignoran, para que nadie pueda fingir ser otro. Ejemplo con
+Caddy, que saca el certificado solo:
+
+```
+finanzas.example.com {
+    reverse_proxy 127.0.0.1:8443
+}
+```
+
+con `TUPUCASH_TLS=off`, `TUPUCASH_BIND=127.0.0.1` y `TUPUCASH_TRUSTED_PROXIES=127.0.0.1`. El panel, mejor no
+exponerlo: déjalo solo para la red de casa o la VPN.
 
 ## Administrar
 
@@ -191,7 +208,11 @@ recuperada se vuelve a subir desde él.
   altas por IP, de códigos de invitación probados a ciegas y de intentos de cambiar la contraseña.
 - Cambiar la contraseña cierra las sesiones de los demás dispositivos.
 - Todo lo que llega tiene tope: tamaño de cada petición (muy pequeño sin sesión), de lo que se descomprime (una «bomba»
-  de gzip se corta enseguida), de cada fila, de huchas por cuenta, de sesiones por cuenta y de peticiones a la vez.
+  de gzip se corta enseguida), de cada fila, de filas por hucha, de huchas, sesiones e invitaciones por cuenta y de
+  peticiones a la vez.
+- Cada fila va en el alcance de su hucha: el servidor rechaza las que dicen ser de otra, y la app ignora (y lo apunta en
+  el registro) una fila que no puede leer en vez de quedarse atascada.
+- Detrás de un proxy, solo se cree `X-Forwarded-For` de los proxies que indiques (`TUPUCASH_TRUSTED_PROXIES`).
 - La primera cuenta (administrador) solo se crea desde la red de casa.
 - Actualizar desde el panel: solo versiones firmadas con la clave del proyecto (ECDSA P-256 sobre `SHA256SUMS.txt`),
   comprobadas por un servicio aparte; nunca a una versión anterior. Comprobar si hay versión nueva consulta la lista

@@ -499,6 +499,7 @@ class S {
   String get ofxSub => _('Extracto del banco en OFX o QFX', 'Bank statement in OFX or QFX');
   String get qifSub => _('Fichero QIF (Quicken, bancos, otras apps)', 'QIF file (Quicken, banks, other apps)');
   String get fireflySub => _('Exportación CSV de Firefly III', 'Firefly III CSV export');
+  String fileTooLarge(int mb) => _('El fichero es demasiado grande (máximo $mb MB).', 'The file is too large (maximum $mb MB).');
   String notThisFormat(String f) => _('No parece un fichero $f.', 'It does not look like a $f file.');
   String get ofxIntro => _('Descarga el extracto de tu banco en formato OFX, QFX o QIF y elígelo. Se apunta en la cuenta que elijas; lo que ya esté apuntado no se repite.',
       'Download your bank statement as OFX, QFX or QIF and choose it. It goes to the account you pick; anything already recorded is not repeated.');

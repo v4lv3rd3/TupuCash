@@ -6,6 +6,7 @@ import 'package:shelf_router/shelf_router.dart';
 import 'package:tupucash_core/tupucash_core.dart';
 
 import 'admin_api.dart' show IpAllow;
+import 'client_ip.dart';
 import 'auth.dart';
 import 'limits.dart';
 import 'log.dart';
@@ -54,6 +55,11 @@ class Api {
   /// Huchas que puede crear (ser propietario) una cuenta, y sesiones abiertas a la vez: al pasar, se cierra la más vieja.
   static const maxOwnedJars = 200, maxDevices = 50;
 
+  /// Filas por alcance (una hucha o los ajustes de un usuario) e invitaciones vigentes por usuario: muy por encima de
+  /// cualquier uso real, para que nadie con cuenta pueda llenar el disco.
+  static const maxActiveInvites = 50;
+  final int maxRowsPerScope;
+
   /// Contraseñas en un hilo aparte y como mucho dos a la vez.
   late final Passwords passwords = Passwords(hasher);
 
@@ -64,6 +70,9 @@ class Api {
   /// adelante con un servidor recién instalado y expuesto a internet.
   final IpAllow setupAllow;
 
+  /// Proxies de los que se cree `X-Forwarded-For` (por defecto ninguno).
+  final IpAllow trustedProxies;
+
   /// [openRegistration]: fijado al arrancar (línea de órdenes o entorno); sin él, lo decide el ajuste del panel.
   Api(this.store,
       {this.hasher = const PasswordHasher(),
@@ -72,9 +81,12 @@ class Api {
       ServerSettings? settings,
       ServerLog? log,
       IpAllow? setupAllow,
+      IpAllow? trustedProxies,
+      this.maxRowsPerScope = 1000000,
       DateTime Function()? now})
       : limiter = limiter ?? LoginLimiter(),
         setupAllow = setupAllow ?? IpAllow.parse('private'),
+        trustedProxies = trustedProxies ?? IpAllow.parse('off'),
         settings = settings ??
             ServerSettings(store, fixed: {if (openRegistration != null) 'registration': openRegistration ? '1' : '0'}),
         log = log ?? ServerLog(level: LogLevel.off),
@@ -110,6 +122,7 @@ class Api {
       ..patch('/api/admin/users/<id>', (Request q, String id) => _authed(_admin((q, s) => _editUser(q, s, id)))(q));
     return const Pipeline()
         .addMiddleware(maxInFlight(256))
+        .addMiddleware(ClientIp.middleware(trustedProxies))
         .addMiddleware(_access)
         .addMiddleware(_errors)
         .addMiddleware(_headers)
@@ -170,8 +183,7 @@ class Api {
     return v;
   }
 
-  static String _ip(Request q) =>
-      (q.context['shelf.io.connection_info'] as HttpConnectionInfo?)?.remoteAddress.address ?? 'local';
+  static String _ip(Request q) => ClientIp.text(q);
 
   Handler _authed(Future<Response> Function(Request, _Session) f) => (q) async {
         final h = q.headers['authorization'] ?? '';
@@ -250,8 +262,8 @@ class Api {
   /// La primera cuenta (administrador), solo mientras el servidor no tiene ninguna.
   Future<Response> _setup(Request q) async {
     if (store.userCount() > 0) throw const ApiError(409, 'already_setup');
-    final info = q.context['shelf.io.connection_info'] as HttpConnectionInfo?;
-    if (info != null && !setupAllow.allows(info.remoteAddress)) {
+    final ip = ClientIp.of(q);
+    if (ip != null && !setupAllow.allows(ip)) {
       throw const ApiError(403, 'setup_local_only',
           'La primera cuenta se crea desde la red de casa (o con «tupucash-server user add <nombre> --admin»)');
     }
@@ -449,6 +461,9 @@ class Api {
     } else {
       throw const ApiError(400, 'bad_request', 'Tipo de invitación desconocido');
     }
+    if (store.activeInvites(s.user.id) >= maxActiveInvites) {
+      throw const ApiError(429, 'quota', 'Demasiadas invitaciones sin usar: anula alguna antes de crear otra');
+    }
     final inv = store.createInvite(kind: kind, jarId: jar.isEmpty ? null : jar, role: role, createdBy: s.user.id, valid: settings.inviteValid);
     _note(q).parts.add('invitación creada ($kind)');
     return _json({'code': inv.code, 'expiresAt': inv.expiresAt}, 201);
@@ -528,7 +543,7 @@ class Api {
     }
     var accepted = 0, changed = 0;
     final limit = now().add(maxClockAhead).millisecondsSinceEpoch;
-    final perTable = <String, int>{};
+    final perTable = <String, int>{}, rowsIn = <String, int>{};
     store.transaction(() {
       for (final c in changes) {
         if (c.table.isEmpty || c.table.length > 64 || c.id.isEmpty || c.id.length > 128) {
@@ -544,7 +559,21 @@ class Api {
           rejected.add(SyncRejection(c.table, c.id, reason));
           continue;
         }
-        final merged = mergeRows(store.row(c.scope, c.table, c.id), c.row);
+        final existing = store.row(c.scope, c.table, c.id);
+        // Una fila nueva de una hucha tiene que decir de cuál es (si no, nadie podría guardarla).
+        if (existing == null && Scope.isJar(c.scope) && c.table != 'jars' && c.row.data['jar_id'] != Scope.idOf(c.scope)) {
+          rejected.add(SyncRejection(c.table, c.id, 'invalid'));
+          continue;
+        }
+        if (existing == null) {
+          final n = rowsIn[c.scope] ??= store.scopeRowCount(c.scope);
+          if (n >= maxRowsPerScope) {
+            rejected.add(SyncRejection(c.table, c.id, 'quota'));
+            continue;
+          }
+          rowsIn[c.scope] = n + 1;
+        }
+        final merged = mergeRows(existing, c.row);
         if (merged.changed) {
           store.putRow(c.scope, c.table, c.id, merged.row, store.nextSeq());
           changed++;
@@ -575,6 +604,9 @@ class Api {
     if (Scope.isUser(c.scope)) return Scope.idOf(c.scope) == userId ? null : 'forbidden';
     if (!Scope.isJar(c.scope)) return 'invalid';
     final jar = Scope.idOf(c.scope);
+    // Cada fila va en el alcance de su hucha: una que diga ser de otra (o una fila de `jars` con otro id) se rechaza,
+    // para que nadie meta filas ajenas en la copia de los demás miembros.
+    if (c.table == 'jars' ? c.id != jar : (c.row.data.containsKey('jar_id') && c.row.data['jar_id'] != jar)) return 'invalid';
     final r = store.roleIn(jar, userId);
     if (r.role == null) {
       // Una hucha que nadie ha subido aún pasa a ser de quien sube su propia fila de `jars`.

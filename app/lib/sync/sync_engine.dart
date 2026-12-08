@@ -156,6 +156,11 @@ class SyncReport {
 
   /// Cambios deshechos aquí porque el servidor no los admite (p. ej. en una hucha de solo lectura).
   int reverted = 0;
+
+  /// Filas bajadas que no se han podido guardar (mal formadas: de otra versión con fallos o de alguien malintencionado
+  /// en una hucha compartida). Se saltan para no atascar la sincronización; «tabla/id» en [skippedRows].
+  int skipped = 0;
+  final List<String> skippedRows = [];
   final Set<String> tables = {};
 
   /// Filas bajadas y subidas por tabla (para el registro de depuración).
@@ -272,16 +277,22 @@ class SyncEngine {
     for (final c in changes) {
       if (!known.contains(c.table)) continue; // de una versión más nueva de la app: se ignora
       if (c.table == SyncDb.prefs ? (c.scope != Scope.user(userId) || !isSyncedPref(c.id)) : !Scope.isJar(c.scope)) continue;
-      // Una fila que dice ser de otra hucha que la de su alcance no se acepta.
+      // Una fila que no dice ser de la hucha de su alcance (o no dice de cuál) no se acepta.
       if (c.table != SyncDb.prefs) {
         final jar = Scope.idOf(c.scope);
         final own = c.table == 'jars' ? c.id : c.row.data['jar_id'];
-        if (own != null && own != jar) continue;
+        if (own != jar) {
+          rep.skipped++;
+          rep.skippedRows.add('${c.table}/${c.id}');
+          continue;
+        }
         if (jar == practiceJar) continue;
       }
       (byTable[c.table] ??= []).add(c);
     }
     final stmts = <Stmt>[];
+    // Las sentencias de cada fila, juntas: si el lote falla, se repite fila a fila y se saltan las que fallen.
+    final units = <(String, List<Stmt>, bool)>[];
     for (final MapEntry(key: table, value: list) in byTable.entries) {
       final ids = [for (final c in list) c.id];
       final shadows = await sdb.shadows(table, ids);
@@ -289,9 +300,16 @@ class SyncEngine {
       final pending = await sdb.pendingIds(table, ids);
       rep.pulledBy[table] = (rep.pulledBy[table] ?? 0) + list.length;
       for (final c in list) {
-        for (final v in c.row.clock.values) {
-          clock.observe(Hlc.parse(v));
+        try {
+          for (final v in c.row.clock.values) {
+            clock.observe(Hlc.parse(v));
+          }
+        } on FormatException {
+          rep.skipped++;
+          rep.skippedRows.add('$table/${c.id}');
+          continue;
         }
+        final unit = <Stmt>[];
         final shadow = shadows[c.id];
         final server = mergeRows(shadow, c.row).row;
         Map<String, Object?> result;
@@ -301,7 +319,7 @@ class SyncEngine {
           // Creada aquí sin sincronizar y el servidor ya la tiene (p. ej. el mismo programado generado en dos
           // dispositivos con el mismo ID): manda la del servidor.
           result = server.data;
-          stmts.add(sdb.dequeueStmt(table, c.id, 1 << 62));
+          unit.add(sdb.dequeueStmt(table, c.id, 1 << 62));
         } else {
           // Con cambios locales pendientes: por campo, gana el más reciente (lo local se subirá después).
           final local = _localRow(table, locals[c.id], shadow);
@@ -309,15 +327,30 @@ class SyncEngine {
         }
         final write = await sdb.localWriteStmt(table, c.id, result, locals[c.id]);
         if (write != null) {
-          stmts.add(write);
+          unit.add(write);
           rep.applied++;
           rep.tables.add(table);
         }
         shadows[c.id] = server;
-        stmts.add(sdb.shadowStmt(table, c.id, server));
+        unit.add(sdb.shadowStmt(table, c.id, server));
+        units.add(('$table/${c.id}', unit, write != null));
       }
     }
-    await sdb.runAll(stmts);
+    try {
+      await sdb.runAll([...stmts, for (final (_, u, _) in units) ...u]);
+    } catch (_) {
+      // Alguna fila no cabe en la base (falta un dato obligatorio, tipo imposible…): se guardan las demás.
+      await sdb.runAll(stmts);
+      for (final (key, u, wrote) in units) {
+        try {
+          await sdb.runAll(u);
+        } catch (_) {
+          rep.skipped++;
+          rep.skippedRows.add(key);
+          if (wrote) rep.applied--;
+        }
+      }
+    }
   }
 
   Future<void> _reseed(SyncReport rep) async {

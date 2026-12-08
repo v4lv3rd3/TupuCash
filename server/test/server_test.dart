@@ -39,8 +39,11 @@ class C {
   }
 }
 
-SyncChange ch(String scope, String table, String id, Map<String, Object?> data, Hlc clock) =>
-    SyncChange(scope: scope, table: table, id: id, row: SyncRow(data, {for (final k in data.keys) k: clock.toString()}));
+SyncChange ch(String scope, String table, String id, Map<String, Object?> data, Hlc clock) {
+  // Como la app: cada fila de una hucha dice de cuál es.
+  final d = {if (Scope.isJar(scope) && table != 'jars') 'jar_id': Scope.idOf(scope), ...data};
+  return SyncChange(scope: scope, table: table, id: id, row: SyncRow(d, {for (final k in d.keys) k: clock.toString()}));
+}
 
 void main() {
   late Store store;
@@ -147,7 +150,7 @@ void main() {
     await m2.push([ch(Scope.jar('J1'), 'transactions', 'T1', {'note': 'pan y leche'}, Hlc(t.millis + 5, 0, 'm2'))]);
     p = await m2.pull(cursors);
     final row = (p['changes'] as List).single as Map;
-    expect(row['data'], {'amount': -650, 'note': 'pan y leche'});
+    expect(row['data'], {'jar_id': 'J1', 'amount': -650, 'note': 'pan y leche'});
 
     // Mismo campo: gana el reloj mayor aunque llegue antes.
     await m2.push([ch(Scope.jar('J1'), 'transactions', 'T1', {'amount': -700}, Hlc(t.millis + 30, 0, 'm2'))]);

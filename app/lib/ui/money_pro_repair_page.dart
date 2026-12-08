@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,6 +9,7 @@ import '../core/money.dart';
 import '../import/money_pro.dart';
 import '../import/money_pro_import.dart';
 import '../l10n/strings.dart';
+import 'pick_file.dart';
 import '../state/providers.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -31,11 +31,7 @@ class _RepairMoneyProPageState extends ConsumerState<RepairMoneyProPage> {
   bool done = false;
   String? error;
 
-  Future<List<int>?> _defaultPick() async {
-    final files = await FilePicker.pickFiles(type: FileType.any);
-    if (files.isEmpty) return null;
-    return files.first.readAsBytes();
-  }
+  Future<List<int>?> _defaultPick() async => (await pickFileBytes(context))?.$2;
 
   Future<void> _pick() async {
     final s = context.s;

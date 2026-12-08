@@ -13,6 +13,7 @@ import '../data/auto_backup.dart';
 import '../data/backup.dart';
 import '../data/exporters.dart';
 import '../l10n/strings.dart';
+import 'pick_file.dart';
 import '../state/providers.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -92,10 +93,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       });
 
   Future<String?> _defaultPick() async {
-    final files = await FilePicker.pickFiles(type: FileType.any);
-    if (files.isEmpty) return null;
     // Se copia a un fichero propio: el del selector puede no tener ruta o desaparecer.
-    final bytes = await files.first.readAsBytes();
+    final bytes = (await pickFileBytes(context))?.$2;
+    if (bytes == null) return null;
     final tmp = File('${(await getTemporaryDirectory()).path}/elegida.${Backup.extension}');
     await tmp.writeAsBytes(bytes);
     return tmp.path;

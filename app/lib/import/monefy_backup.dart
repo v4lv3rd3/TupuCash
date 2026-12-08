@@ -61,6 +61,8 @@ class MonefyBackup {
       return null;
     }
     try {
+      // Un fichero ajeno: que su esquema (vistas, disparadores) no pueda ejecutar funciones al leerlo.
+      db.execute('PRAGMA trusted_schema = OFF');
       final tables = db.select("SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r['name'] as String).toSet();
       if (!tables.containsAll({'accounts', 'categories', 'transactions'})) return null;
       return _parse(db, tables);

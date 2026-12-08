@@ -59,8 +59,11 @@ class P {
   }
 }
 
-SyncChange ch(String scope, String table, String id, Map<String, Object?> data, Hlc clock) =>
-    SyncChange(scope: scope, table: table, id: id, row: SyncRow(data, {for (final k in data.keys) k: clock.toString()}));
+SyncChange ch(String scope, String table, String id, Map<String, Object?> data, Hlc clock) {
+  // Como la app: cada fila de una hucha dice de cuál es.
+  final d = {if (Scope.isJar(scope) && table != 'jars') 'jar_id': Scope.idOf(scope), ...data};
+  return SyncChange(scope: scope, table: table, id: id, row: SyncRow(d, {for (final k in d.keys) k: clock.toString()}));
+}
 
 void main() {
   late Directory dir;

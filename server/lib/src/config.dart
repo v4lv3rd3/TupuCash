@@ -25,6 +25,9 @@ class ServerConfig {
   final String adminAllow;
   final String? adminWebDir;
 
+  /// Proxies de confianza (IPs o rangos, `off` = ninguno): solo de ellos se cree `X-Forwarded-For`.
+  final String trustedProxies;
+
   const ServerConfig({
     this.bind = '0.0.0.0',
     this.port = 8443,
@@ -41,6 +44,7 @@ class ServerConfig {
     this.adminBind = '0.0.0.0',
     this.adminAllow = 'private',
     this.adminWebDir,
+    this.trustedProxies = 'off',
   });
 
   /// Lo fijado, para [ServerSettings].

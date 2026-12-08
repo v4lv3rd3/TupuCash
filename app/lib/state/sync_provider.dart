@@ -210,6 +210,12 @@ class SyncController extends Notifier<SyncStatus> {
       DebugLog.add('sync', 'd=${session.node} bajadas ${rep.pulled}${_by(rep.pulledBy)} · aplicadas ${rep.applied} · '
           'subidas ${rep.pushed}${_by(rep.pushedBy)}${rep.rejected > 0 ? ' · rechazadas${_by(rep.rejectedBy)}' : ''} · '
           'pendientes $pending · ${sw.elapsedMilliseconds} ms (servidor ${rep.serverMs} ms)');
+      if (rep.skipped > 0) {
+        DebugLog.error('sync', 'filas ignoradas por mal formadas: ${rep.skipped} (${rep.skippedRows.take(10).join(', ')})', null);
+      }
+      // Rechazos que no se arreglan solos (tope del servidor, filas que no cuadran): que lleguen al registro de errores.
+      final serious = {for (final e in rep.rejectedBy.entries) if (e.key == 'quota' || e.key == 'invalid' || e.key == 'too_large') e.key: e.value};
+      if (serious.isNotEmpty) DebugLog.error('sync', 'el servidor rechazó filas: $serious', null);
       if (rep.clockAhead) {
         state = state.copyWith(running: false, lastSync: DateTime.now(), error: const SyncError(0, 'clock_ahead'), pending: pending);
         return rep;

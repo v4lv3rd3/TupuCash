@@ -6,7 +6,7 @@ services:
     build:
       context: ../..
       dockerfile: server/deploy/Dockerfile
-    image: tupucash-server:0.9.10
+    image: tupucash-server:0.9.11
     restart: unless-stopped
     ports:
       - "8443:8443" # sincronización (y más adelante el cliente web)
@@ -24,6 +24,8 @@ services:
       # TUPUCASH_TLS_KEY: /data/privkey.pem
       # Quién entra al panel: private (red de casa, por defecto), any, off o IPs/rangos (p. ej. 192.168.1.0/24)
       # TUPUCASH_ADMIN_ALLOW: private
+      # Detrás de un proxy (Caddy, nginx…): su IP o rango, para que el servidor vea la IP real de cada cliente.
+      # TUPUCASH_TRUSTED_PROXIES: 172.16.0.0/12
       # Registro abierto, copias y nivel de registro se cambian desde el panel. Aquí solo el valor inicial:
       # TUPUCASH_REGISTRATION: "false"
       # TUPUCASH_BACKUP_KEEP: "14"
