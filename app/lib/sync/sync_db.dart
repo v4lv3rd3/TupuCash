@@ -58,17 +58,31 @@ class SyncDb {
         'CREATE TABLE IF NOT EXISTS sync_flag (one INTEGER PRIMARY KEY CHECK (one = 1), applying INTEGER NOT NULL DEFAULT 0)');
     await db.customStatement('INSERT OR IGNORE INTO sync_flag (one, applying) VALUES (1, 0)');
     await db.customStatement('UPDATE sync_flag SET applying = 0');
+    // Disparadores de antes (v1, con «INSERT OR REPLACE»): dentro de un «upsert» de la app SQLite les quita el
+    // «OR REPLACE», y cambiar dos veces lo mismo antes de sincronizar fallaba (UNIQUE en sync_queue). Se rehacen.
+    if (await meta(_triggersKey) != '$triggersVersion') {
+      final old = await db.customSelect("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync\\_%' ESCAPE '\\'").get();
+      for (final r in old) {
+        await db.customStatement('DROP TRIGGER IF EXISTS "${r.read<String>('name')}"');
+      }
+    }
     const when = 'WHEN (SELECT applying FROM sync_flag) = 0';
     for (final t in [...dataTables, prefs]) {
       String jar(String row) => t == prefs ? 'NULL' : (t == 'jars' ? '$row.id' : '$row.jar_id');
       String key(String row) => t == prefs ? '$row.key' : '$row.id';
       for (final (op, suffix, row) in [('INSERT', 'ai', 'NEW'), ('UPDATE', 'au', 'NEW'), ('DELETE', 'ad', 'OLD')]) {
         await db.customStatement('CREATE TRIGGER IF NOT EXISTS sync_${t}_$suffix AFTER $op ON "$t" $when BEGIN '
-            "INSERT OR REPLACE INTO sync_queue (tbl, id, jar) VALUES ('$t', ${key(row)}, ${jar(row)}); END");
+            "INSERT INTO sync_queue (tbl, id, jar) VALUES ('$t', ${key(row)}, ${jar(row)}) "
+            'ON CONFLICT(tbl, id) DO UPDATE SET jar = excluded.jar; END');
       }
     }
     await _installAuthor();
+    await setMeta(_triggersKey, '$triggersVersion');
   }
+
+  /// Versión de los disparadores: al cambiarlos, súbela para que [install] rehaga los que ya había.
+  static const triggersVersion = 2;
+  static const _triggersKey = 'triggers';
 
   /// Autoría de los movimientos: al apuntar o cambiar uno aquí (no lo que baja del servidor), quién lo hizo, con el
   /// usuario del servidor guardado en `sync_meta.author`.
