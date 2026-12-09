@@ -25,6 +25,9 @@ class ServerConfig {
   final String adminAllow;
   final String? adminWebDir;
 
+  /// Carpeta del cliente web (null: la que va en el paquete, si está).
+  final String? clientWebDir;
+
   /// Proxies de confianza (IPs o rangos, `off` = ninguno): solo de ellos se cree `X-Forwarded-For`.
   final String trustedProxies;
 
@@ -44,6 +47,7 @@ class ServerConfig {
     this.adminBind = '0.0.0.0',
     this.adminAllow = 'private',
     this.adminWebDir,
+    this.clientWebDir,
     this.trustedProxies = 'off',
   });
 

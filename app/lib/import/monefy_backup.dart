@@ -3,8 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
-import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3/common.dart';
 
+import '../platform/native_sqlite.dart';
 import 'csv.dart';
 
 /// Copia de seguridad de Monefy (Ajustes → Datos → Crear copia de seguridad): una base de datos SQLite cifrada
@@ -53,9 +54,9 @@ class MonefyBackup {
     if (plain == null) return null;
     final file = File('${tempDir.path}/monefy-${DateTime.now().microsecondsSinceEpoch}.sqlite');
     await file.writeAsBytes(plain, flush: true);
-    final Database db;
+    final CommonDatabase db;
     try {
-      db = sqlite3.open(file.path, mode: OpenMode.readOnly);
+      db = openSqliteFile(file.path, readOnly: true);
     } catch (_) {
       await file.delete();
       return null;
@@ -74,7 +75,7 @@ class MonefyBackup {
     }
   }
 
-  static MonefyBackup _parse(Database db, Set<String> tables) {
+  static MonefyBackup _parse(CommonDatabase db, Set<String> tables) {
     // Monedas: el id es el código numérico ISO (978 = EUR).
     final currencies = <int, String>{};
     if (tables.contains('Currency')) {

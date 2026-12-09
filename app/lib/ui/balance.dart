@@ -13,6 +13,7 @@ import 'debts.dart';
 import 'jar_picker.dart';
 import 'sync_refresh.dart';
 import 'theme.dart';
+import 'wide.dart';
 import 'accrual.dart';
 import 'widgets.dart';
 import 'guide.dart';
@@ -151,7 +152,7 @@ class BalancePage extends ConsumerWidget {
     final grouped = groupBySection(sections, accounts.where((b) => !Debts.isDebt(b.account)).toList());
     final firstVisible = [for (final sec in sections) ...?grouped[sec.id]].where((b) => !b.account.hidden).firstOrNull?.account.id;
 
-    return SafeArea(
+    final list = SafeArea(
       bottom: false,
       child: SyncRefresh(child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
         Row(children: [
@@ -210,42 +211,60 @@ class BalancePage extends ConsumerWidget {
         )),
       ])),
     );
+    if (!isWideLayout(context)) return list;
+    // Pantalla ancha: las cuentas a la izquierda y la ficha de la elegida a la derecha.
+    final selected = ref.watch(selectedAccountProvider);
+    final open = accounts.any((b) => b.account.id == selected) ? selected : null;
+    return TwoPane(
+      list: list,
+      detail: open == null ? null : AccountPage(key: ValueKey(open), accountId: open),
+      emptyIcon: Icons.account_balance_wallet_outlined,
+      emptyText: s.pickAccountToSee,
+    );
   }
 }
 
-class AccountRow extends StatelessWidget {
+class AccountRow extends ConsumerWidget {
   final AccountBalance b;
   final String base;
   final Map<String, double> rates;
   const AccountRow(this.b, {super.key, required this.base, required this.rates});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final locale = Localizations.localeOf(context).languageCode;
     final ac = b.account;
     final color = accountColor(ac);
+    // En pantalla ancha la ficha se abre en la columna de la derecha (y la cuenta abierta se marca).
+    final wide = isWideLayout(context);
+    final selected = wide && ref.watch(selectedAccountProvider) == ac.id;
     return InkWell(
-      onTap: () => Navigator.push(context, appPageRoute(builder: (_) => AccountPage(accountId: ac.id))),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(children: [
-          TonalIcon(ac.icon, color),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(ac.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(15, FontWeight.w600, T.text)),
-              if (ac.description.isNotEmpty)
-                Text(ac.description, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(12, FontWeight.w500, T.textDim)),
+      onTap: () => wide
+          ? ref.read(selectedAccountProvider.notifier).set(ac.id)
+          : Navigator.push(context, appPageRoute(builder: (_) => AccountPage(accountId: ac.id))),
+      child: Ink(
+        color: selected ? context.accent.container.withValues(alpha: 0.5) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(children: [
+            TonalIcon(ac.icon, color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(ac.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(15, FontWeight.w600, T.text)),
+                if (ac.description.isNotEmpty)
+                  Text(ac.description, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(12, FontWeight.w500, T.textDim)),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(Money.format(b.balanceMinor, ac.currency, locale: locale),
+                  style: T.tx(15, FontWeight.w700, b.balanceMinor < 0 ? T.expense : T.text)),
+              if (ac.currency != base)
+                Text('≈ ${Money.format(baseBalance(b, base, rates), base, locale: locale)}', style: T.tx(12, FontWeight.w500, T.textDim)),
             ]),
-          ),
-          const SizedBox(width: 8),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(Money.format(b.balanceMinor, ac.currency, locale: locale),
-                style: T.tx(15, FontWeight.w700, b.balanceMinor < 0 ? T.expense : T.text)),
-            if (ac.currency != base)
-              Text('≈ ${Money.format(baseBalance(b, base, rates), base, locale: locale)}', style: T.tx(12, FontWeight.w500, T.textDim)),
           ]),
-        ]),
+        ),
       ),
     );
   }

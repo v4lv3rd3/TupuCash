@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -252,7 +253,8 @@ class _DetailsSheetState extends ConsumerState<_DetailsSheet> {
                   ),
               ]),
             ),
-          Row(children: [
+          // Fotos: solo en el móvil (los adjuntos son ficheros suyos).
+          if (!kIsWeb) Row(children: [
             TextButton.icon(onPressed: () => _photo(ImageSource.camera), icon: const Icon(Icons.photo_camera_rounded), label: Text(s.camera)),
             TextButton.icon(onPressed: () => _photo(ImageSource.gallery), icon: const Icon(Icons.photo_library_rounded), label: Text(s.gallery)),
           ]),

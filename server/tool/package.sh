@@ -10,6 +10,8 @@ OUT=build/dist
 rm -rf build/cli build/arm64 "$OUT" && mkdir -p "$OUT"
 # El panel (Flutter web) se compila una vez y va en los dos paquetes.
 tool/build_admin_web.sh "$PWD/build/admin_web"
+# Y el cliente web (la app en el navegador).
+tool/build_client_web.sh "$PWD/build/client_web"
 pack() { # $1 arch, $2 bundle
   local name="tupucash-server-$VERSION-linux-$1" d
   d=$(mktemp -d)
@@ -18,6 +20,8 @@ pack() { # $1 arch, $2 bundle
   cp deploy/install.sh deploy/tupucash-server.service deploy/tupucash-update.service deploy/tupucash-update.path deploy/server.env README.md ../LICENSE "$d/$name/"
   # La web del panel de administración (el servidor la busca en <paquete>/web/admin).
   mkdir -p "$d/$name/web" && cp -r build/admin_web "$d/$name/web/admin"
+  # Y la del cliente web (<paquete>/web/client).
+  cp -r build/client_web "$d/$name/web/client"
   tar -C "$d" -czf "$OUT/$name.tar.gz" "$name"
   rm -rf "$d"
 }

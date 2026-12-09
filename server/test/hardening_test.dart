@@ -209,6 +209,39 @@ void main() {
     }
   });
 
+  test('cliente web en «/»: sus ficheros con cabeceras estrictas, nada fuera de su carpeta, y la API aparte', () async {
+    final web = Directory('${dir.path}/client')..createSync();
+    File('${web.path}/index.html').writeAsStringSync('APP');
+    File('${web.path}/sqlite3.wasm').writeAsBytesSync([0, 97, 115, 109]);
+    File('${dir.path}/secreto.txt').writeAsStringSync('SECRETO');
+    final withWeb = Api(store, hasher: PasswordHasher.fast, clientWebDir: web.path);
+    final root = await withWeb.handler(Request('GET', Uri.parse('http://x/')));
+    expect(await root.readAsString(), 'APP');
+    expect(root.headers['content-security-policy'], allOf(contains("default-src 'self'"), contains("frame-ancestors 'none'")));
+    expect(root.headers['cross-origin-opener-policy'], 'same-origin');
+    expect(root.headers['cross-origin-embedder-policy'], 'require-corp');
+    expect(root.headers['x-frame-options'], 'DENY');
+    final wasm = await withWeb.handler(Request('GET', Uri.parse('http://x/sqlite3.wasm')));
+    expect(wasm.headers['content-type'], 'application/wasm');
+    // Rutas de la propia app (o intentos de salir): su index.html, nunca otro fichero.
+    for (final p in ['/hoy', '/../secreto.txt', '/%2e%2e/secreto.txt', '/.oculto']) {
+      expect(await (await withWeb.handler(Request('GET', Uri.parse('http://x$p')))).readAsString(), 'APP', reason: p);
+    }
+    // La API y el panel no caen en la web.
+    for (final p in ['/api/nada', '/admin/api/summary']) {
+      final (st, body) = await send(withWeb.handler, 'GET', p);
+      expect(st, 404, reason: p);
+      expect(body, isNot('APP'));
+    }
+    final (st, _) = await send(withWeb.handler, 'GET', '/api/info');
+    expect(st, 200);
+    final info = await withWeb.handler(Request('GET', Uri.parse('http://x/api/info')));
+    expect(info.headers['cache-control'], 'no-store');
+    expect(info.headers['content-security-policy'], isNull);
+    // Sin cliente web, «/» dice que el servidor funciona.
+    expect(await (await api.handler(Request('GET', Uri.parse('http://x/')))).readAsString(), contains('TupuCash'));
+  });
+
   test('una copia subida con vistas o disparadores no se acepta', () async {
     final good = '${dir.path}/buena.sqlite';
     Store.open(good).close();
@@ -304,6 +337,33 @@ void main() {
       store.audit(null, 'x', target: '$i');
     }
     expect(store.auditLog(limit: Store.maxAudit * 2).length, lessThanOrEqualTo(Store.maxAudit + 1));
+  });
+
+  test('desbloquear el cliente web: comprueba la contraseña y, tras muchos fallos, cierra esa sesión', () async {
+    await setup();
+    final token = await _login(api, 'navegador');
+    final other = await _login(api, 'móvil');
+    Future<int> verify(String t, String pw) async =>
+        (await send(api.handler, 'POST', '/api/auth/verify', json: {'password': pw}, headers: {'authorization': 'Bearer $t'})).$1;
+    Future<int> me(String t) async => (await send(api.handler, 'GET', '/api/me', headers: {'authorization': 'Bearer $t'})).$1;
+    expect(await verify(token, 'contraseña1'), 200);
+    expect(await verify(token, 'mal'), 403);
+    expect(await me(token), 200, reason: 'un fallo no cierra nada');
+    // Fallos de otros con el mismo nombre (entrar desde fuera) no cierran esta sesión.
+    for (var i = 0; i < 6; i++) {
+      await send(api.handler, 'POST', '/api/auth/login',
+          json: {'username': 'ana', 'password': 'mal', 'device': {'name': 'x', 'platform': 'web'}}, ip: '203.0.113.77');
+    }
+    expect(await me(token), 200);
+    // Muchos fallos desde esta sesión (con los contadores a cero): se cierra, y la del móvil sigue.
+    final fresh = Api(store, hasher: PasswordHasher.fast);
+    var last = 0;
+    for (var i = 0; i < 6; i++) {
+      last = (await send(fresh.handler, 'POST', '/api/auth/verify', json: {'password': 'mal$i'}, headers: {'authorization': 'Bearer $token'})).$1;
+    }
+    expect(last, anyOf(429, 401));
+    expect(await me(token), 401);
+    expect(await me(other), 200);
   });
 
   group('detrás de un proxy', () {

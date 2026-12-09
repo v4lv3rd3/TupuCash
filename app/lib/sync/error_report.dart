@@ -1,8 +1,8 @@
-import 'dart:io';
 
 import '../core/debug_log.dart';
 import '../data/updates.dart' show appVersion;
 import 'sync_api.dart';
+import '../platform/info.dart';
 
 /// Preferencias del dispositivo (no se sincronizan): enviar los errores al servidor (sí por defecto) y hasta dónde
 /// se ha enviado ya el registro.
@@ -17,7 +17,7 @@ Future<int> sendErrorReport(SyncApi api, Map<String, String> prefs, Future<void>
   if (lines == null || lines.isEmpty) return 0;
   await api.call('POST', '/api/logs', {
     'app': appVersion,
-    'platform': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    'platform': '$osName $osVersion',
     'lines': lines,
   });
   await setPref(logsSentPref, lines.last.substring(0, 19));

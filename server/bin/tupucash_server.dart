@@ -185,6 +185,7 @@ Future<void> _serve(ArgResults a, String data) async {
     adminBind: a['admin-bind'] as String? ?? ServerConfig.env('ADMIN_BIND') ?? '0.0.0.0',
     adminAllow: a['admin-allow'] as String? ?? ServerConfig.env('ADMIN_ALLOW') ?? 'private',
     adminWebDir: ServerConfig.env('ADMIN_WEB'),
+    clientWebDir: ServerConfig.env('CLIENT_WEB'),
     trustedProxies: a['trusted-proxies'] as String? ?? ServerConfig.env('TRUSTED_PROXIES') ?? 'off',
   );
   // Administrador inicial desde el entorno (Docker).

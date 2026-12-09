@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,8 @@ import '../sync/error_report.dart';
 export '../sync/error_report.dart' show sendLogsPref, logsSentPref;
 import '../sync/sync_api.dart';
 import '../sync/sync_db.dart';
+import '../platform/session_store.dart';
+import '../platform/web_entry.dart';
 import '../sync/sync_engine.dart';
 import 'providers.dart';
 import 'sharing.dart';
@@ -72,8 +75,19 @@ enum FirstSync {
   replace,
 }
 
-/// Fichero de la sesión (fuera de la base de datos). Se puede cambiar en los tests.
-Future<File> Function() syncSessionFile = () async => File('${(await getApplicationSupportDirectory()).path}/sync_session.json');
+/// Dónde se guarda la sesión (fuera de la base de datos). Se puede cambiar en los tests.
+SessionStore syncSessionStore = platformSessionStore();
+
+Future<SyncSession?> _loadSession() async {
+  try {
+    final raw = await syncSessionStore.read();
+    return raw == null ? null : SyncSession.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> _saveSession(SyncSession s) => syncSessionStore.write(jsonEncode(s.toJson()));
 
 class SyncController extends Notifier<SyncStatus> {
   Timer? _periodic, _debounce;
@@ -92,16 +106,22 @@ class SyncController extends Notifier<SyncStatus> {
   /// Al arrancar la app: si hay sesión, prepara los triggers y sincroniza; si no, borra restos de una sesión anterior
   /// (p. ej. una base de datos recuperada de otro móvil).
   Future<void> start() async {
-    final session = await SyncSession.load(await syncSessionFile());
+    final session = await _loadSession();
     final bg = BgSync.parse((await ref.read(repositoryProvider).readPrefs())[bgSyncPref]);
     if (session == null) {
+      DebugLog.add('sync', 'arranque sin sesión');
       if (await _sdb.installed()) await _sdb.uninstall();
       state = SyncStatus(background: bg);
       await scheduleBackgroundSync(BgSync.off).catchError((Object _) {});
       return;
     }
     await markAppActive(true);
+    // Cliente web recién entrado: lo de este navegador es lo del servidor (lo que hubiera aquí sin sincronizar, la
+    // hucha vacía que se crea al abrir por primera vez, se quita tras la primera bajada).
+    DebugLog.add('sync', 'arranque d=${session.node}');
+    final fresh = kIsWeb && !await _sdb.installed();
     await _sdb.install();
+    if (fresh) await _sdb.setMeta('replaceLocal', '1');
     await _sdb.setMeta('author', session.userId);
     final last = int.tryParse(await _sdb.meta('lastSync') ?? '');
     state = SyncStatus(
@@ -190,7 +210,7 @@ class SyncController extends Notifier<SyncStatus> {
         final id = (await api.call('GET', '/api/info'))['serverId'] as String?;
         if (id != null) {
           session = session.withAddresses(session.addresses, serverId: id);
-          await session.save(await syncSessionFile());
+          await _saveSession(session);
           state = state.copyWith(session: session);
         }
       }
@@ -257,7 +277,7 @@ class SyncController extends Notifier<SyncStatus> {
       await Backup(ref.read(repositoryProvider).db).exportTo(dir);
       await sdb.setMeta('replaceLocal', '1');
     }
-    await session.save(await syncSessionFile());
+    await _saveSession(session);
     DebugLog.add('sync', 'd=${session.node} conectado (${mode == FirstSync.upload ? 'subir lo de aquí' : 'usar lo del servidor'})');
     state = SyncStatus(session: session, running: true, phase: 'pull', background: state.background);
     final rep = await syncNow();
@@ -280,7 +300,7 @@ class SyncController extends Notifier<SyncStatus> {
     final session = state.session;
     if (session == null || list.isEmpty) return;
     final next = session.withAddresses(list);
-    await next.save(await syncSessionFile());
+    await _saveSession(next);
     state = state.copyWith(session: next);
     DebugLog.add('sync', 'direcciones del servidor: ${list.length}');
   }
@@ -311,8 +331,9 @@ class SyncController extends Notifier<SyncStatus> {
         await session.api().logout();
       } catch (_) {}
     }
-    final f = await syncSessionFile();
-    if (await f.exists()) await f.delete();
+    await syncSessionStore.delete();
+    // En el navegador, cerrar sesión es no dejar nada: se borran sus datos y se vuelve a la entrada.
+    if (kIsWeb) return webSignOut(() => ref.read(repositoryProvider).db.close());
     DebugLog.add('sync', 'd=${session?.node ?? '-'} desconectado');
     await _sdb.uninstall();
     ref.read(jarAccessProvider.notifier).clear();

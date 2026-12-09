@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tupucash_core/tupucash_core.dart' show syncProtocolVersion;
@@ -190,8 +191,9 @@ class _Connected extends ConsumerWidget {
         ),
       ),
       const SizedBox(height: 16),
-      // Opciones plegadas: con la app cerrada y direcciones del servidor; se aplican al guardar.
-      Panel(
+      // Opciones plegadas: con la app cerrada y direcciones del servidor; se aplican al guardar. (En el navegador no
+      // hay segundo plano y el servidor es el que sirve la web.)
+      if (!kIsWeb) Panel(
         padding: EdgeInsets.zero,
         child: Theme(
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -257,18 +259,18 @@ class _Connected extends ConsumerWidget {
             context: context,
             builder: (ctx) => AlertDialog(
               backgroundColor: T.surf2,
-              title: Text(s.syncDisconnectQ, style: T.tx(18, FontWeight.w800, T.text)),
-              content: Text(s.syncDisconnectBody, style: T.tx(14, FontWeight.w500, T.textDim)),
+              title: Text(kIsWeb ? s.signOutQ : s.syncDisconnectQ, style: T.tx(18, FontWeight.w800, T.text)),
+              content: Text(kIsWeb ? s.signOutWebSub : s.syncDisconnectBody, style: T.tx(14, FontWeight.w500, T.textDim)),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
-                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.syncDisconnectOk)),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(kIsWeb ? s.signOut : s.syncDisconnectOk)),
               ],
             ),
           );
           if (ok == true) await ctrl.disconnect();
         },
-        icon: const Icon(Icons.link_off_rounded),
-        label: Text(s.syncDisconnect),
+        icon: Icon(kIsWeb ? Icons.logout_rounded : Icons.link_off_rounded),
+        label: Text(kIsWeb ? s.signOut : s.syncDisconnect),
       ),
     ]);
   }

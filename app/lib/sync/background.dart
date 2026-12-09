@@ -8,6 +8,7 @@ import '../data/db.dart';
 import 'sync_api.dart';
 import 'sync_db.dart';
 import 'sync_engine.dart';
+import '../platform/info.dart';
 
 /// Sincronizar con la app cerrada (Android, WorkManager). Desactivado por defecto.
 enum BgSync {
@@ -40,6 +41,7 @@ void syncCallbackDispatcher() {
 Future<File> _activeMarker() async => File('${(await getApplicationSupportDirectory()).path}/app_active');
 
 Future<void> markAppActive(bool active) async {
+  if (!isAndroid) return; // solo hace falta donde hay sincronización en segundo plano
   try {
     final f = await _activeMarker();
     if (active) {
@@ -110,7 +112,7 @@ Future<bool> _backgroundSync(Directory dir) async {
 
 /// Programa (o quita) el trabajo de fondo según el modo. [hasPending]: hay cambios sin subir (modo [BgSync.pending]).
 Future<void> scheduleBackgroundSync(BgSync mode, {bool hasPending = false}) async {
-  if (!Platform.isAndroid) return;
+  if (!isAndroid) return;
   final wm = Workmanager();
   final net = Constraints(networkType: NetworkType.connected);
   if (mode == BgSync.off) {

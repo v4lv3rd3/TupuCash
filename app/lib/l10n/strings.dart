@@ -350,6 +350,25 @@ class S {
   String get lockAppSub => _('Pide el PIN al abrirla y al volver tras 1 minuto fuera', 'Asks for the PIN when opening it and after 1 minute away');
   String get useBiometrics => _('Usar huella o cara', 'Use fingerprint or face');
   String get changePin => _('Cambiar PIN', 'Change PIN');
+  // Cliente web: bloqueo por inactividad.
+  String get webLockAfter => _('Bloquear tras un rato sin usar', 'Lock after a while unused');
+  String get webLockAfterSub => _('Pide la contraseña (o el PIN de este navegador) para seguir', 'Asks for the password (or this browser\'s PIN) to continue');
+  String get pickAccountToSee => _('Elige una cuenta para ver sus movimientos', 'Pick an account to see its transactions');
+  String get lockNever => _('Nunca', 'Never');
+  String minutesShort(int m) => _('$m min', '$m min');
+  String get webPin => _('PIN de este navegador', 'PIN for this browser');
+  String get webPinSub => _('Para desbloquear sin escribir la contraseña (también sin conexión)', 'To unlock without typing the password (also offline)');
+  String get lockedTitle => _('TupuCash está bloqueado', 'TupuCash is locked');
+  String get lockedPasswordSub => _('Escribe tu contraseña para seguir', 'Enter your password to continue');
+  String get unlock => _('Desbloquear', 'Unlock');
+  String get usePassword => _('Usar la contraseña', 'Use the password');
+  String get signOut => _('Cerrar sesión', 'Sign out');
+  String get signOutQ => _('¿Cerrar sesión?', 'Sign out?');
+  String get signOutWebSub => _('Se borra todo lo de este navegador (lo tuyo sigue en el servidor)', 'Everything in this browser is erased (your data stays on the server)');
+  String get wrongPassword => _('Contraseña incorrecta', 'Wrong password');
+  String get unlockOffline => _('Sin conexión con el servidor: usa el PIN o prueba en un momento', 'No connection to the server: use the PIN or try again in a moment');
+  String get webSessionClosed => _('La sesión se ha cerrado en el servidor', 'The session was closed on the server');
+  String get unlockTooMany => _('Demasiados intentos: la sesión se ha cerrado', 'Too many attempts: the session has been closed');
   String get enterPin => _('Escribe tu PIN', 'Enter your PIN');
   String get wrongPin => _('PIN incorrecto', 'Wrong PIN');
   String pinWait(int seconds) {

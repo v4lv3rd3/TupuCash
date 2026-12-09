@@ -8,5 +8,5 @@ cd "$ROOT/app"
 flutter build web -t lib/admin_main.dart -o "$OUT" --no-web-resources-cdn --no-wasm-dry-run --csp
 # Las fuentes de Material Symbols (unos 35 MB) son de la app; el panel usa los iconos normales.
 dart "$ROOT/server/tool/strip_admin_fonts.dart" "$OUT"
-rm -f "$OUT"/*.map "$OUT"/canvaskit/*.symbols "$OUT"/canvaskit/*/*.symbols
+rm -f "$OUT"/*.map "$OUT"/canvaskit/*.symbols "$OUT"/canvaskit/*/*.symbols "$OUT"/sqlite3.wasm "$OUT"/flutter_service_worker.js
 du -sh "$OUT"

@@ -1,8 +1,9 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
-import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3/common.dart';
+
+import '../platform/native_sqlite.dart';
 
 import '../core/ids.dart';
 import 'db.dart';
@@ -54,9 +55,9 @@ class Backup {
 
   /// Comprueba que el fichero es una copia de TupuCash que esta versión puede leer.
   static BackupInfo inspect(String path, {required int currentSchema}) {
-    final Database raw;
+    final CommonDatabase raw;
     try {
-      raw = sqlite3.open(path, mode: OpenMode.readOnly);
+      raw = openSqliteFile(path, readOnly: true);
     } catch (_) {
       throw const BackupException('invalid');
     }
@@ -91,7 +92,7 @@ class Backup {
     await File(path).copy(work.path);
     // Fuera los disparadores que traiga la copia (los de sincronizar son de cada móvil y los de esta app siguen en la
     // base de la app): así nada escrito por otro se ejecuta al ponerla al día.
-    final clean = sqlite3.open(work.path);
+    final clean = openSqliteFile(work.path);
     try {
       clean.execute('PRAGMA trusted_schema = OFF');
       for (final r in clean.select("SELECT name FROM sqlite_master WHERE type = 'trigger'").toList()) {
@@ -100,7 +101,7 @@ class Backup {
     } finally {
       clean.close();
     }
-    final upgraded = AppDatabase(NativeDatabase(work));
+    final upgraded = AppDatabase(fileExecutor(work.path));
     await upgraded.customSelect('SELECT 1').get(); // abre y migra
     await upgraded.close();
 

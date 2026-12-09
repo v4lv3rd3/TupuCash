@@ -16,6 +16,7 @@ import '../state/providers.dart';
 import '../state/sync_provider.dart';
 import 'theme.dart';
 import 'kit.dart';
+import '../platform/info.dart';
 
 /// Cabecera del registro: versión, sistema y estado de la sincronización (sin la dirección ni el usuario).
 Map<String, String> debugLogHeader(WidgetRef ref) {
@@ -23,7 +24,7 @@ Map<String, String> debugLogHeader(WidgetRef ref) {
   final db = ref.read(repositoryProvider).db;
   return {
     'App': 'TupuCash $appVersion (esquema ${db.schemaVersion}, protocolo $syncProtocolVersion)',
-    'Sistema': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    'Sistema': '$osName $osVersion',
     'Sincronización': st.connected
         ? 'conectada · dispositivo d=${st.session!.node} · última ${st.lastSync?.toIso8601String().substring(0, 19) ?? 'nunca'}'
               '${st.error != null ? ' · error ${st.error!.code}' : ''} · pendientes ${st.pending}'

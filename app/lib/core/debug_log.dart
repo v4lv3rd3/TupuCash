@@ -3,7 +3,8 @@ import 'dart:io';
 
 // ignore: experimental_member_use
 import 'package:drift/remote.dart' show DriftRemoteException;
-import 'package:sqlite3/sqlite3.dart' show SqliteException;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:sqlite3/common.dart' show SqliteException;
 
 /// Registro de depuración de la app, **anónimo**: solo números, nombres de tabla, códigos de error, tiempos y el tipo
 /// de los errores con el sitio del código donde ocurrieron. Nunca importes, notas, nombres, la dirección del servidor ni
@@ -39,6 +40,8 @@ abstract final class DebugLog {
   static void add(String area, String message) {
     final line = '${DateTime.now().toIso8601String().substring(0, 19)} ${area.padRight(7)} $message';
     _lines.add(line);
+    // En el navegador no hay fichero: además, a la consola (es anónimo, como todo el registro).
+    if (kIsWeb) debugPrint('TupuCash: $line');
     final trimmed = _lines.length > maxLines + 200;
     if (trimmed) _lines.removeRange(0, _lines.length - maxLines);
     final f = _file;

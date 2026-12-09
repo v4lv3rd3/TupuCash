@@ -7,6 +7,7 @@ import 'package:tupucash_core/tupucash_core.dart';
 
 import 'admin_api.dart' show IpAllow;
 import 'client_ip.dart';
+import 'static_site.dart';
 import 'auth.dart';
 import 'limits.dart';
 import 'log.dart';
@@ -60,6 +61,9 @@ class Api {
   static const maxActiveInvites = 50;
   final int maxRowsPerScope;
 
+  /// Carpeta del cliente web (la app en el navegador), servido en «/». Null: una página que dice que el servidor va.
+  final String? clientWebDir;
+
   /// Contraseñas en un hilo aparte y como mucho dos a la vez.
   late final Passwords passwords = Passwords(hasher);
 
@@ -83,6 +87,7 @@ class Api {
       IpAllow? setupAllow,
       IpAllow? trustedProxies,
       this.maxRowsPerScope = 1000000,
+      this.clientWebDir,
       DateTime Function()? now})
       : limiter = limiter ?? LoginLimiter(),
         setupAllow = setupAllow ?? IpAllow.parse('private'),
@@ -93,8 +98,7 @@ class Api {
         now = now ?? DateTime.now;
 
   Handler get handler {
-    final r = Router()
-      ..get('/', _home)
+    final r = Router(notFoundHandler: _web)
       ..get('/api/info', _info)
       ..post('/api/auth/setup', _setup)
       ..post('/api/auth/register', _register)
@@ -102,6 +106,7 @@ class Api {
       ..post('/api/auth/logout', _authed(_logout))
       ..get('/api/me', _authed(_me))
       ..post('/api/me/password', _authed(_password))
+      ..post('/api/auth/verify', _authed(_verify))
       ..delete('/api/me/devices/<id>', (Request q, String id) => _authed((q, s) => _revoke(q, s, id))(q))
       ..post('/api/sync/push', _authed(_push))
       ..post('/api/sync/pull', _authed(_pull))
@@ -137,6 +142,8 @@ class Api {
         final note = RequestNote();
         final sw = Stopwatch()..start();
         final r = await inner(q.change(context: {'tupu.note': note}));
+        // Los ficheros del cliente web (fuentes, scripts…) no se apuntan si van bien: llenarían el registro.
+        if (!q.url.path.startsWith('api/') && r.statusCode < 400) return r;
         final who = [if (note.user != null) 'u=${note.user}', if (note.device != null) 'd=${note.device}'].join(' ');
         log.info([q.method, '/${q.url.path}', '${r.statusCode}', '${sw.elapsedMilliseconds}ms', if (who.isNotEmpty) who, ...note.parts].join(' '));
         for (final d in note.debug) {
@@ -165,10 +172,23 @@ class Api {
 
   static Middleware get _headers => (inner) => (q) async {
         final r = await inner(q);
+        final api = q.url.path.startsWith('api/');
         return r.change(headers: {
           'x-content-type-options': 'nosniff',
-          'cache-control': 'no-store',
           'referrer-policy': 'no-referrer',
+          if (api) 'cache-control': 'no-store',
+          // El cliente web: solo lo suyo (nada de terceros), sin marcos y aislado (para la base de datos del navegador).
+          if (!api) ...{
+            'x-frame-options': 'DENY',
+            'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+                "manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            'cross-origin-opener-policy': 'same-origin',
+            'cross-origin-embedder-policy': 'require-corp',
+            'cross-origin-resource-policy': 'same-origin',
+            'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+          },
+          if (q.requestedUri.scheme == 'https') 'strict-transport-security': 'max-age=31536000',
         });
       };
 
@@ -221,6 +241,17 @@ class Api {
   }
 
   // ───────────── Públicas ─────────────
+
+  late final StaticSite _client = StaticSite(clientWebDir, missing: '');
+
+  /// Lo que no es de la API: el cliente web (o, sin él, una página que dice que el servidor funciona).
+  Response _web(Request q) {
+    // Ni la API ni el panel (que va en su propio puerto) caen en la web.
+    final p = q.url.path;
+    if (p == 'api' || p.startsWith('api/') || p == 'admin' || p.startsWith('admin/')) return _json({'error': 'not_found'}, 404);
+    if (q.method != 'GET' && q.method != 'HEAD') return Response.notFound('');
+    return _client.available ? _client.serve(q) : _home(q);
+  }
 
   Response _home(Request q) => Response.ok(
         '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
@@ -508,6 +539,33 @@ class Api {
     store.revokeSessionsOf(s.user.id, exceptDevice: s.device.id);
     _note(q).parts.add('contraseña cambiada; cerradas las demás sesiones');
     return _json({'ok': true});
+  }
+
+  /// Comprobar la contraseña de la sesión abierta (desbloquear el cliente web tras un rato sin usarlo). Cuenta para los
+  /// mismos límites que entrar; si se agotan los intentos, esta sesión se cierra (quien tenga el navegador ya no la
+  /// puede seguir usando para probar contraseñas).
+  Future<Response> _verify(Request q, _Session s) async {
+    final dev = ['dev:${s.device.id}'];
+    final keys = ['u:${s.user.username.toLowerCase()}', 'ip:${_ip(q)}', ...dev];
+    // Solo los fallos de ESTA sesión la cierran (los de otros con el mismo nombre solo hacen esperar).
+    if (limiter.blocked(dev)) return _revokeLocked(q, s);
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    final b = await _body(q, BodyLimit.public);
+    final p = _str(b, 'password', max: 1024);
+    if (!await passwords.verify(p, store.passwordHashOf(s.user.id)!)) {
+      limiter.fail(keys);
+      _note(q).parts.add('desbloqueo fallido');
+      if (limiter.blocked(dev)) return _revokeLocked(q, s);
+      throw const ApiError(403, 'bad_credentials');
+    }
+    limiter.success(keys);
+    return _json({'ok': true});
+  }
+
+  Response _revokeLocked(Request q, _Session s) {
+    store.revokeDevice(s.device.id);
+    _note(q).parts.add('desbloqueo: demasiados intentos, sesión cerrada');
+    throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos: la sesión se ha cerrado');
   }
 
   Future<Response> _revoke(Request q, _Session s, String id) async {

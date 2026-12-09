@@ -1479,12 +1479,13 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
           );
         })),
       );
+    final VoidCallback? onSave = (unitsMode ? expr.value > 0 : cents > 0) && !saving && (!debt || from != null)
+        ? () => debt ? _saveDebt(accounts, jar) : _save(accounts, jar)
+        : null;
     final saveButton = GuideTarget('qe.save', child: SizedBox(
         height: 56,
         child: FilledButton(
-          onPressed: (unitsMode ? expr.value > 0 : cents > 0) && !saving && (!debt || from != null)
-              ? () => debt ? _saveDebt(accounts, jar) : _save(accounts, jar)
-              : null,
+          onPressed: onSave,
           style: FilledButton.styleFrom(
             backgroundColor: a.color,
             foregroundColor: a.ink,
@@ -1495,8 +1496,41 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
           child: Text(unitsMode ? (expr.value > 0 ? '$verb · $shown' : verb) : (cents > 0 ? '$verb · ${Money.format(cents, currency, locale: locale)}' : verb)),
         ),
       ));
+    // Con teclado (ordenador, tablet con teclado): cifras, coma o punto, operaciones, borrar e Intro para guardar. Si
+    // se está escribiendo la nota, las teclas son de la nota (el campo de texto las atiende antes).
+    KeyEventResult onKey(FocusNode node, KeyEvent e) {
+      if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+      final k = switch (e.logicalKey) {
+        LogicalKeyboardKey.backspace => '⌫',
+        LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter => '=',
+        _ => switch (e.character) {
+            final c? when RegExp(r'^[0-9]$').hasMatch(c) => c,
+            ',' || '.' => ',',
+            '+' => '+',
+            '-' => '−',
+            '*' || 'x' => '×',
+            '/' => '÷',
+            _ => null,
+          },
+      };
+      if (k == null) return KeyEventResult.ignored;
+      if (k == '=') {
+        if (e is KeyDownEvent) onSave?.call();
+        return KeyEventResult.handled;
+      }
+      setState(() {
+        _dirty = true;
+        expr = expr.press(k);
+      });
+      return KeyEventResult.handled;
+    }
+
     // Móvil en horizontal: los datos a la izquierda y el teclado a la derecha (si no, no cabe en altura).
     final size = MediaQuery.sizeOf(context);
+    return Focus(autofocus: true, onKeyEvent: onKey, child: _amountLayout(size, topWidgets, keypad, saveButton));
+  }
+
+  Widget _amountLayout(Size size, List<Widget> topWidgets, Widget keypad, Widget saveButton) {
     if (size.width > size.height && size.height < 520) {
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: topWidgets))),

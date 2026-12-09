@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -30,6 +31,7 @@ import 'theme.dart';
 import 'tutorial.dart';
 import 'txn_pages.dart';
 import 'update_ui.dart';
+import 'web_lock.dart';
 import 'widgets.dart';
 import 'guide.dart';
 
@@ -103,7 +105,8 @@ class MorePage extends ConsumerWidget {
       if (!simple) ('more.schedules', Icons.event_repeat_rounded, s.schedules, () => push(() => const SchedulesPage())),
       if (!simple) ('more.debts', Icons.handshake_rounded, s.debtsShort, () => push(() => const DebtsPage())),
       ('more.categories', Icons.category_rounded, s.categories, () => push(() => const CategoriesPage())),
-      ('more.backup', Icons.backup_rounded, s.backupShort, () => push(() => const BackupPage())),
+      // En el navegador, de momento sin copias en fichero (los datos están en el servidor).
+      if (!kIsWeb) ('more.backup', Icons.backup_rounded, s.backupShort, () => push(() => const BackupPage())),
       ('more.trash', Icons.delete_sweep_rounded, s.trash, () => push(() => const TrashPage())),
     ];
 
@@ -141,7 +144,7 @@ class MorePage extends ConsumerWidget {
               if (ref.watch(syncProvider).connected) MembersRow(jar: jar),
               const GuideTarget('more.defaultAccount', child: DefaultAccountRow()),
               if (!simple) moreRow(Icons.sell_rounded, s.tagsAndPayees, null, () => push(() => const TagsPayeesPage())),
-              if (!simple) GuideTarget('more.import', child: moreRow(Icons.download_rounded, s.importTitle, s.importSub, () => push(() => const ImportPage()))),
+              if (!simple && !kIsWeb) GuideTarget('more.import', child: moreRow(Icons.download_rounded, s.importTitle, s.importSub, () => push(() => const ImportPage()))),
               moreRow(Icons.savings_rounded, s.manageJars, '${jars.length}', () => push(() => const JarsPage())),
             ]),
           ),
@@ -152,8 +155,8 @@ class MorePage extends ConsumerWidget {
           child: Column(children: [
             GuideTarget('more.settings', child: moreRow(Icons.settings_rounded, s.settings, s.settingsSub, () => push(() => const SettingsPage()))),
             GuideTarget('more.tutorials', child: moreRow(Icons.school_rounded, t.tutorials, t.tutorialsSub, () => push(() => const TutorialsPage()))),
-            // Actualizaciones de la app: avisa aquí mismo si hay versión nueva.
-            Builder(builder: (context) {
+            // Actualizaciones de la app: avisa aquí mismo si hay versión nueva. (La web se actualiza con el servidor.)
+            if (!kIsWeb) Builder(builder: (context) {
               final r = ref.watch(updateProvider);
               return ListTile(
                 minTileHeight: 56,
@@ -381,14 +384,17 @@ class SettingsPage extends ConsumerWidget {
             ]),
           );
         })),
-        SectionLabel(s.reminders),
-        Spotlight(id: 'reminders', focus: focus, child: Panel(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: moreRow(Icons.notifications_active_rounded, s.reminders, s.remindersSub,
-              () => Navigator.push(context, appPageRoute(builder: (_) => const RemindersPage()))),
-        )),
+        // Avisos del sistema: solo en el móvil.
+        if (!kIsWeb) ...[
+          SectionLabel(s.reminders),
+          Spotlight(id: 'reminders', focus: focus, child: Panel(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: moreRow(Icons.notifications_active_rounded, s.reminders, s.remindersSub,
+                () => Navigator.push(context, appPageRoute(builder: (_) => const RemindersPage()))),
+          )),
+        ],
         SectionLabel(s.security),
-        Spotlight(id: 'security', focus: focus, child: const GuideTarget('set.security', child: SecurityPanel())),
+        Spotlight(id: 'security', focus: focus, child: const GuideTarget('set.security', child: kIsWeb ? WebSecurityPanel() : SecurityPanel())),
         if (jar != null) ...[
           SectionLabel('${s.thisJar} · ${jar.name}'),
           Spotlight(id: 'jar', focus: focus, child: Panel(
@@ -400,7 +406,8 @@ class SettingsPage extends ConsumerWidget {
               }),
               if (ref.watch(syncProvider).connected) MembersRow(jar: jar),
               if (!simple) moreRow(Icons.currency_exchange_rounded, s.currencies, '${s.mainCurrency}: ${jar.baseCurrency}', editRates),
-              if (!simple)
+              // Los tipos de cambio los buscan los móviles (el navegador solo habla con el servidor).
+              if (!simple && !kIsWeb)
                 switchRow(Icons.autorenew_rounded, s.autoRates, s.autoRatesSub, repo.jarSetting(jar, 'autoRates') != false, (v) async {
                   await repo.setJarSetting(jar.id, 'autoRates', v);
                   if (v) await ref.read(investmentsProvider).refreshRates(force: true);
@@ -418,8 +425,8 @@ class SettingsPage extends ConsumerWidget {
             ]),
           )),
         ],
-        SectionLabel(s.yourData),
-        Spotlight(id: 'data', focus: focus, child: Panel(
+        if (!kIsWeb) SectionLabel(s.yourData),
+        if (!kIsWeb) Spotlight(id: 'data', focus: focus, child: Panel(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(children: [
             GuideTarget('set.export', child: moreRow(Icons.ios_share_rounded, s.exportDataSettings, s.exportDataSettingsSub, () => shareFullBackup(ref))),

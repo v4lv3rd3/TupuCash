@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:pointycastle/digests/sha256.dart';
 import 'package:tupucash_core/tupucash_core.dart';
 
-import '../data/net.dart';
+import 'transport.dart';
+import '../platform/info.dart';
 
 /// Huella SHA-256 de un certificado (DER), como la enseña el servidor: `AB:CD:…`.
 String certFingerprint(Uint8List der) =>
@@ -76,78 +76,33 @@ class SyncApi {
 
   SyncApi withToken(String t) => SyncApi(base, pin: pin, token: t, timeout: timeout, connectTimeout: connectTimeout);
 
-  HttpClient _client({bool Function(X509Certificate)? onBadCert}) => HttpClient()
-    ..connectionTimeout = connectTimeout
-    ..idleTimeout = const Duration(seconds: 15)
-    ..badCertificateCallback = (cert, host, port) => onBadCert != null ? onBadCert(cert) : (pin != null && certFingerprint(cert.der) == pin);
-
   /// Primera conexión: acepta cualquier certificado solo para leer `/api/info` y apuntar su huella (no se envía nada).
   static Future<ServerProbe> probe(Uri base) async {
     String? seen;
-    final api = SyncApi(base);
-    final client = api._client(onBadCert: (c) {
-      seen = certFingerprint(c.der);
-      return true;
-    });
-    try {
-      final info = await api._send(client, 'GET', '/api/info');
-      if (info['name'] != 'TupuCash') throw const SyncError(0, 'not_tupucash');
-      return ServerProbe(base, seen, info);
-    } finally {
-      client.close(force: true);
-    }
+    final info = await SyncApi(base)._send('GET', '/api/info', onFingerprint: (f) => seen = f);
+    if (info['name'] != 'TupuCash') throw const SyncError(0, 'not_tupucash');
+    return ServerProbe(base, seen, info);
   }
 
-  Future<Map<String, dynamic>> call(String method, String path, [Object? body]) async {
-    final client = _client();
-    try {
-      return await _send(client, method, path, body);
-    } finally {
-      client.close();
-    }
-  }
+  Future<Map<String, dynamic>> call(String method, String path, [Object? body]) => _send(method, path, body: body);
 
-  Future<Map<String, dynamic>> _send(HttpClient client, String method, String path, [Object? body]) async {
+  Future<Map<String, dynamic>> _send(String method, String path, {Object? body, void Function(String)? onFingerprint}) async {
     // Nunca sin cifrar (por si quedó guardada una dirección http de antes).
     if (base.scheme != 'https') throw const SyncError(0, 'insecure');
+    final (status, text) = await transportSend(base.replace(path: '${base.path}$path'), method,
+        token: token, body: body, pin: pin, timeout: timeout, connectTimeout: connectTimeout, onFingerprint: onFingerprint);
+    final Object? json;
     try {
-      final rq = await client.openUrl(method, base.replace(path: '${base.path}$path')).timeout(timeout);
-      rq.headers.set('accept', 'application/json');
-      if (token != null) rq.headers.set('authorization', 'Bearer $token');
-      if (body != null) {
-        var bytes = utf8.encode(jsonEncode(body));
-        rq.headers.contentType = ContentType.json;
-        if (bytes.length > 4096) {
-          bytes = Uint8List.fromList(gzip.encode(bytes));
-          rq.headers.set('content-encoding', 'gzip');
-        }
-        rq.contentLength = bytes.length;
-        rq.add(bytes);
-      }
-      final rs = await rq.close().timeout(timeout);
-      final text = await readCapped(rs).timeout(timeout * 4);
-      final json = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
-      final map = json is Map<String, dynamic> ? json : <String, dynamic>{};
-      if (rs.statusCode >= 400) {
-        throw SyncError(rs.statusCode, map['error'] as String? ?? 'http_${rs.statusCode}', map['message'] as String?);
-      }
-      return map;
-    } on HandshakeException {
-      throw const SyncError(0, 'certificate');
-    } on TlsException {
-      throw const SyncError(0, 'certificate');
-    } on SocketException catch (e) {
-      throw SyncError(0, 'offline', e.message);
-    } on TimeoutException {
-      throw const SyncError(0, 'offline', 'timeout');
-    } on HttpException catch (e) {
-      throw SyncError(0, 'offline', e.message);
+      json = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
     } on FormatException {
       throw const SyncError(0, 'not_tupucash');
     }
+    final map = json is Map<String, dynamic> ? json : <String, dynamic>{};
+    if (status >= 400) throw SyncError(status, map['error'] as String? ?? 'http_$status', map['message'] as String?);
+    return map;
   }
 
-  static Map<String, String> _device(String name) => {'name': name, 'platform': Platform.operatingSystem};
+  static Map<String, String> _device(String name) => {'name': name, 'platform': osName};
 
   Future<Map<String, dynamic>> login(String user, String password, String deviceName) =>
       call('POST', '/api/auth/login', {'username': user, 'password': password, 'device': _device(deviceName)});

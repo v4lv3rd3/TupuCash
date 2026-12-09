@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
+  <title>TupuCash</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <!-- Entrar al cliente web con un formulario HTML de verdad: los gestores de contraseñas (Bitwarden, el del navegador…)
+       lo reconocen y rellenan usuario y contraseña. Después se pasa a la app (Flutter). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0F1115">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TupuCash">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    @font-face { font-family: 'Jakarta'; src: url('assets/assets/fonts/PlusJakartaSans.ttf'); font-weight: 200 800; }
+    :root { --bg: #0F1115; --surf: #161A20; --surf2: #1C2129; --outline: #2E3541; --text: #ECEEF2; --dim: #A3AAB6;
+            --accent: #5BD6A0; --on-accent: #04281B; --accent-box: #17392C; --error: #FF8A6B; }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #F4F5F8; --surf: #FFFFFF; --surf2: #EDEFF3; --outline: #D0D6DE; --text: #14171C; --dim: #5A6370;
+              --error: #CC4B2B; --accent-box: #D7F5E7; }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text);
+                 font-family: 'Jakarta', system-ui, sans-serif; }
+    body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
+    main { width: 100%; max-width: 380px; background: var(--surf); border-radius: 28px; padding: 28px 24px 24px; }
+    header { display: flex; align-items: center; gap: 14px; }
+    header img { width: 44px; height: 44px; border-radius: 15px; background: var(--accent-box); }
+    h1 { margin: 0; font-size: 22px; font-weight: 800; }
+    .sub { margin: 0; font-size: 14px; font-weight: 600; color: var(--dim); }
+    .note { margin: 8px 0 20px; font-size: 13px; color: var(--dim); }
+    label { display: block; font-size: 13px; font-weight: 600; color: var(--dim); margin: 0 0 6px 4px; }
+    input { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--surf2);
+            border: 1px solid transparent; border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; outline: none; }
+    input:focus { border-color: var(--accent); }
+    button { width: 100%; height: 50px; margin-top: 8px; border: 0; border-radius: 25px; font: inherit; font-size: 16px;
+             font-weight: 800; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    #error { min-height: 1em; margin: 0 0 4px 4px; font-size: 13px; font-weight: 600; color: var(--error); }
+    .check { display: flex; align-items: flex-start; gap: 10px; margin: 2px 0 10px 4px; font-size: 14px; color: var(--text); }
+    .check input { width: 20px; height: 20px; margin: 1px 0 0; padding: 0; accent-color: var(--accent); flex: none; }
+    .check small { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
+    body { padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+  </style>
+  <script src="entrar.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="favicon.png" alt="">
+      <div>
+        <h1>TupuCash</h1>
+        <p class="sub" data-t="title">Tus finanzas</p>
+      </div>
+    </header>
+    <p class="note" id="note" data-t="note">Entra con tu cuenta del servidor</p>
+    <form id="login" method="post" action="#" autocomplete="on">
+      <label for="username" data-t="user">Usuario</label>
+      <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"
+             required autofocus>
+      <label for="password" data-t="pass">Contraseña</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <label class="check"><input id="shared" type="checkbox">
+        <span><span data-t="shared">Ordenador compartido</span><small data-t="sharedSub">No se guarda nada: al cerrar la pestaña se borra todo</small></span></label>
+      <p id="error" role="alert"></p>
+      <button type="submit" data-t="go">Entrar</button>
+    </form>
+  </main>
+</body>
+</html>

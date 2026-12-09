@@ -13,6 +13,7 @@ import 'backup.dart';
 import 'log.dart';
 import 'settings.dart';
 import 'client_ip.dart';
+import 'static_site.dart';
 import 'store.dart';
 import 'version.dart';
 
@@ -703,61 +704,12 @@ class AdminApi {
 
   // ───────────── Web del panel ─────────────
 
-  static const _types = {
-    'html': 'text/html; charset=utf-8',
-    'js': 'text/javascript; charset=utf-8',
-    'mjs': 'text/javascript; charset=utf-8',
-    'json': 'application/json; charset=utf-8',
-    'css': 'text/css; charset=utf-8',
-    'wasm': 'application/wasm',
-    'png': 'image/png',
-    'ico': 'image/x-icon',
-    'svg': 'image/svg+xml',
-    'ttf': 'font/ttf',
-    'otf': 'font/otf',
-    'map': 'application/json',
-    'symbols': 'text/plain; charset=utf-8',
-  };
-
-  Future<Response> _static(Request q) async {
-    final dir = webDir;
-    if (dir == null || !File('$dir/index.html').existsSync()) {
-      return Response.ok(
-          '<!doctype html><meta charset="utf-8"><title>TupuCash</title><body style="font-family:system-ui;max-width:34em;margin:4em auto">'
+  late final StaticSite _site = StaticSite(webDir,
+      missing: '<!doctype html><meta charset="utf-8"><title>TupuCash</title><body style="font-family:system-ui;max-width:34em;margin:4em auto">'
           '<h1>TupuCash</h1><p>Panel de administración del servidor $serverVersion: falta la web del panel.</p>'
           '<p>Con el paquete instalado con <code>install.sh</code>, vuelve a ejecutarlo desde la carpeta del paquete o copia su '
           'carpeta <code>web</code> a <code>/opt/tupucash/web</code> y reinicia el servicio. También se puede indicar con '
-          '<code>TUPUCASH_ADMIN_WEB</code>.</p>',
-          headers: {'content-type': 'text/html; charset=utf-8'});
-    }
-    final root = Directory(dir).resolveSymbolicLinksSync();
-    var rel = q.url.path;
-    if (rel.isEmpty) rel = 'index.html';
-    // Nada fuera de la carpeta de la web: solo nombres normales (sin «..», ocultos, barras invertidas, «%» ni nulos),
-    // y la ruta real (siguiendo enlaces) tiene que quedar dentro. Lo que no existe es una ruta del propio panel: su
-    // index.html.
-    final segs = rel.split('/');
-    final clean = rel.length < 512 &&
-        segs.every((s) => s.isNotEmpty && !s.startsWith('.') && !s.contains(RegExp(r'[\\%\x00:]')));
-    File target = File('$root/index.html');
-    if (clean) {
-      final f = File('$root/$rel');
-      if (f.existsSync()) {
-        final real = f.resolveSymbolicLinksSync();
-        if (real.startsWith('$root/') && FileSystemEntity.isFileSync(real)) target = File(real);
-      }
-    }
-    final ext = target.path.split('.').last.toLowerCase();
-    // Los ficheros de la web se llaman igual en cada versión (main.dart.js…): el navegador los puede guardar, pero
-    // tiene que preguntar cada vez si han cambiado (ETag); si no, tras actualizar seguiría enseñando el panel viejo.
-    final stat = target.statSync();
-    final etag = '"${stat.modified.millisecondsSinceEpoch.toRadixString(36)}-${stat.size.toRadixString(36)}"';
-    final headers = {'cache-control': 'no-cache', 'etag': etag};
-    if (q.headers['if-none-match'] == etag) return Response.notModified(headers: headers);
-    return Response.ok(q.method == 'HEAD' ? null : target.openRead(), headers: {
-      ...headers,
-      'content-type': _types[ext] ?? 'application/octet-stream',
-      'content-length': '${stat.size}',
-    });
-  }
+          '<code>TUPUCASH_ADMIN_WEB</code>.</p>');
+
+  Future<Response> _static(Request q) async => _site.serve(q);
 }

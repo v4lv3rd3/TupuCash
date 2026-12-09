@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:drift/drift.dart' show TableUpdate, TableUpdateQuery;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +26,8 @@ import 'reports.dart';
 import 'theme.dart';
 import 'guided_tours.dart';
 import 'today.dart';
+import 'wide.dart';
+import 'txn_pages.dart' show SearchPage;
 import 'widgets.dart';
 import 'guide.dart';
 
@@ -78,11 +81,39 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       }
       _reschedule();
       _autoBackup();
-      ref.read(syncProvider.notifier).start().catchError((Object _) {});
+      ref.read(syncProvider.notifier).start().catchError((Object e, StackTrace st) => DebugLog.error('sync', e, st, 'arranque'));
     });
     final db = ref.read(repositoryProvider).db;
     _dataChanges = db.tableUpdates(TableUpdateQuery.onAllTables([db.txns, db.schedules, db.accounts, db.prefs])).listen((_) => _reschedule());
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_shortcut);
+  }
+
+  /// Atajos con teclado (ordenador): «n» apuntar, «/» buscar, «Esc» cerrar lo que esté abierto. No cuentan mientras se
+  /// escribe en un campo de texto ni con la app bloqueada.
+  bool _shortcut(KeyEvent e) {
+    if (e is! KeyDownEvent || !mounted || appLocked.value) return false;
+    final kb = HardwareKeyboard.instance;
+    if (kb.isControlPressed || kb.isMetaPressed || kb.isAltPressed) return false;
+    final onTop = ModalRoute.of(context)?.isCurrent ?? true;
+    // «Esc» cierra la pantalla de encima aunque se esté escribiendo en ella (p. ej. el buscador).
+    if (e.logicalKey == LogicalKeyboardKey.escape) {
+      if (onTop) return false;
+      Navigator.of(context).maybePop();
+      return true;
+    }
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused != null && (focused.widget is EditableText || focused.findAncestorWidgetOfExactType<EditableText>() != null)) return false;
+    if (!onTop) return false;
+    switch (e.character) {
+      case 'n' || 'N':
+        _openQuick();
+        return true;
+      case '/':
+        Navigator.push(context, appPageRoute(builder: (_) => const SearchPage()));
+        return true;
+    }
+    return false;
   }
 
   @override
@@ -167,6 +198,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_shortcut);
     _widgetClicks?.cancel();
     _dataChanges?.cancel();
     _remindDebounce?.cancel();
@@ -253,7 +285,8 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     // En tablet el contenido no se estira: cada pestaña con su ancho máximo, centrada.
     // Presupuesto, más ancho (caben más círculos por fila).
     final body = IndexedStack(index: index, children: [
-      for (var i = 0; i < pages.length; i++) MaxWidth(width: i == 2 ? 1040 : 760, child: pages[i]),
+      // En pantalla ancha, Saldo va a dos columnas (cuentas y ficha): más ancho.
+      for (var i = 0; i < pages.length; i++) MaxWidth(width: i == 2 ? 1040 : (i == 1 && isWideLayout(context) ? 1400 : 760), child: pages[i]),
     ]);
     final size = MediaQuery.sizeOf(context);
     // Borrador de la entrada rápida: barra rojiza encima de la navegación, en todas las pestañas.

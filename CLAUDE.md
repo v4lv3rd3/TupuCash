@@ -10,13 +10,17 @@ web. Fuente de verdad del diseño: `docs/SPEC.md` y `docs/DATA_MODEL.md`.
   unidades systemd, Docker.
 - `app/`: Flutter (drift, Riverpod 3, `material_ui`). Panel web: `app/lib/admin_main.dart` + `app/lib/admin/`;
   página de entrada HTML en `app/web/login.html`.
+- Cliente web: la misma app (`lib/main.dart`) compilada para navegador; lo que cambia por plataforma, en
+  `app/lib/platform/` (importaciones condicionales `_io`/`_web`) y `lib/sync/transport*.dart`; lo propio de la web
+  (entrada, service worker) en `app/web_client/`. El servidor lo sirve en «/» del puerto de sincronización.
 
 ## Comandos
 
 - Entorno: `export ANDROID_HOME=~/sdk/android PATH=~/sdk/flutter/bin:$PATH`
 - App: `cd app && flutter analyze && flutter test` (pruebas en dispositivo: `integration_test/`)
 - Servidor: `cd server && dart analyze && dart test` · Núcleo: `cd packages/core && dart test`
-- Panel web: `server/tool/build_admin_web.sh` · Paquetes del servidor: `server/tool/package.sh`
+- Panel web: `server/tool/build_admin_web.sh` · Cliente web: `server/tool/build_client_web.sh <salida>` (probarlo con
+  `TUPUCASH_CLIENT_WEB=<salida>` y la skill `probar-web`) · Paquetes del servidor: `server/tool/package.sh`
 - Capturas del panel a 3 tamaños: `SHOTS_DIR=<dir> flutter test test/admin_panel_test.dart`
 - Código generado de drift: `dart run build_runner build --delete-conflicting-outputs`
 
@@ -32,6 +36,8 @@ web. Fuente de verdad del diseño: `docs/SPEC.md` y `docs/DATA_MODEL.md`.
 - Nada de lo que llega de fuera sin tope: cuerpos (`server/lib/src/limits.dart`), respuestas (`app/lib/data/net.dart`),
   ficheros y nombres de fichero. La app solo habla https.
 - Interfaz: comprobar en móvil estrecho con letra 1.3, móvil normal y tablet/escritorio; nada cortado ni partido.
+- Web: nada de `dart:io`/`Platform` sin pasar por `platform/` o `kIsWeb` (compila, pero falla al ejecutarse); en el
+  navegador cada escritura suelta en la base va a disco: agrupar en transacciones.
 - Pruebas de widgets: las escrituras en la base, dentro de `tester.runAsync`; no usar `watch` de drift sobre prefs en
   notifiers (bloquea el tiempo simulado).
 - Cada fallo arreglado lleva su prueba; los de seguridad, en `server/test/hardening_test.dart`.

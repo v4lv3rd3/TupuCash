@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show DartPluginRegistrant;
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -26,6 +26,7 @@ class Notifications {
   static bool get ready => _ready;
 
   static Future<void> init(Repository repo) async {
+    if (kIsWeb) return; // en el navegador no hay avisos del sistema
     try {
       tzdata.initializeTimeZones();
       final local = await FlutterTimezone.getLocalTimezone();
@@ -45,6 +46,7 @@ class Notifications {
 
   /// Android 13+: pide permiso para mostrar avisos (una sola vez; [force]: aunque ya se pidiera, desde el tutorial).
   static Future<void> askPermissionOnce(Repository repo, {bool force = false}) async {
+    if (kIsWeb) return;
     if (!_ready) return;
     final prefs = await repo.readPrefs();
     if (prefs['notifAsked'] == '1' && !force) return;
@@ -56,6 +58,7 @@ class Notifications {
 
   /// Borra los avisos programados y programa los de los próximos días según los ajustes.
   static Future<int> reschedule(Repository repo, String lang) async {
+    if (kIsWeb) return 0;
     if (!_ready) return 0;
     final s = S(lang);
     final rules = await repo.remindRules();

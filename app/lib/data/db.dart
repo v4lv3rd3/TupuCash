@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
 
+import '../platform/web_entry.dart';
 import 'seed.dart';
 
 part 'db.g.dart';
@@ -342,7 +342,7 @@ class Prefs extends Table {
 class AppDatabase extends _$AppDatabase {
   // Compartida entre isolates: la sincronización en segundo plano usa la misma conexión que la app si está abierta.
   AppDatabase([QueryExecutor? executor])
-      : super(executor ?? driftDatabase(name: 'tupucash', native: const DriftNativeOptions(shareAcrossIsolates: true)));
+      : super(executor ?? openAppDatabase());
 
   @override
   int get schemaVersion => 12;

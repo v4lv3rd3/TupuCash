@@ -1,7 +1,10 @@
 {
     "name": "TupuCash",
     "short_name": "TupuCash",
-    "start_url": ".",
+    "id": "./",
+    "start_url": "./",
+    "scope": "./",
+    "lang": "es",
     "display": "standalone",
     "background_color": "#0F1115",
     "theme_color": "#0F1115",

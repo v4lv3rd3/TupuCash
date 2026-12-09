@@ -25,7 +25,11 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
   final log = ServerLog(level: settings.logLevel);
   final proxies = IpAllow.parse(cfg.trustedProxies);
   final api = Api(store,
-      settings: settings, log: log, setupAllow: IpAllow.parse(ServerConfig.env('SETUP_ALLOW') ?? 'private'), trustedProxies: proxies);
+      settings: settings,
+      log: log,
+      setupAllow: IpAllow.parse(ServerConfig.env('SETUP_ALLOW') ?? 'private'),
+      trustedProxies: proxies,
+      clientWebDir: cfg.clientWebDir ?? _bundledWeb('client'));
   final material = switch (cfg.tls) {
     TlsMode.selfSigned => loadOrCreateSelfSigned(cfg.dataDir, names: cfg.tlsNames),
     TlsMode.files => loadFiles(cfg.certFile ?? (throw ArgumentError('Falta --cert')), cfg.keyFile ?? (throw ArgumentError('Falta --key'))),
@@ -55,7 +59,7 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
         backups: backups,
         updates: updates,
         dataDir: cfg.dataDir,
-        webDir: cfg.adminWebDir ?? _bundledAdminWeb(),
+        webDir: cfg.adminWebDir ?? _bundledWeb('admin'),
         log: log,
         allow: allow,
         trustedProxies: proxies,
@@ -77,9 +81,10 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
   return (http: http, admin: admin, fingerprint: material?.fingerprint, store: store, backups: backups);
 }
 
-/// La web del panel que va en el paquete: `<paquete>/web/admin` (el ejecutable está en `<paquete>/bin`).
-String? _bundledAdminWeb() {
+/// Las webs que van en el paquete: `<paquete>/web/admin` (panel) y `<paquete>/web/client` (cliente web); el
+/// ejecutable está en `<paquete>/bin`.
+String? _bundledWeb(String which) {
   final exe = File(Platform.resolvedExecutable).parent.parent.path;
-  final dir = '$exe/web/admin';
+  final dir = '$exe/web/$which';
   return File('$dir/index.html').existsSync() ? dir : null;
 }

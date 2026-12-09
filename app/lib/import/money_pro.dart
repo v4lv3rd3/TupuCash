@@ -3,7 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
-import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3/common.dart';
+
+import '../platform/native_sqlite.dart';
 
 /// Lector de copias de seguridad de Money Pro (`.back`). Formato documentado en DATA_MODEL.md §8.
 ///
@@ -160,7 +162,7 @@ class MoneyProBackup {
 
     final file = File(p.join(tempDir.path, 'moneypro-${DateTime.now().microsecondsSinceEpoch}.sqlite'));
     await file.writeAsBytes(dbEntry.value, flush: true);
-    final db = sqlite3.open(file.path, mode: OpenMode.readOnly);
+    final db = openSqliteFile(file.path, readOnly: true);
     try {
       // Un fichero ajeno: que su esquema (vistas, disparadores) no pueda ejecutar funciones al leerlo.
       db.execute('PRAGMA trusted_schema = OFF');
@@ -173,7 +175,7 @@ class MoneyProBackup {
     }
   }
 
-  static MoneyProBackup _read(Database db, String profile, int attachments) {
+  static MoneyProBackup _read(CommonDatabase db, String profile, int attachments) {
     String str(Object? v) => (v ?? '').toString();
     double dbl(Object? v) => v is num ? v.toDouble() : double.tryParse(str(v)) ?? 0;
     bool flag(Object? v) => v is num && v != 0;

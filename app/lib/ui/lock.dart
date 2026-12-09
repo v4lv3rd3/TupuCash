@@ -206,7 +206,10 @@ class _LockGateState extends ConsumerState<LockGate> with WidgetsBindingObserver
 
 class LockScreen extends ConsumerStatefulWidget {
   final VoidCallback onUnlocked;
-  const LockScreen({super.key, required this.onUnlocked});
+
+  /// Debajo del teclado (cliente web: usar la contraseña, cerrar sesión).
+  final Widget? footer;
+  const LockScreen({super.key, required this.onUnlocked, this.footer});
 
   @override
   ConsumerState<LockScreen> createState() => _LockScreenState();
@@ -407,7 +410,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
     final a = context.accent;
     return Material(
       color: T.bg,
-      child: SafeArea(
+      child: Focus(autofocus: true, onKeyEvent: _physicalKey, child: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),
@@ -445,12 +448,28 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                           : null,
                 ),
                 PinPad(onKey: _key, bioIcon: bio ? _tryBio : null, enabled: waitUntil == null),
+                ?widget.footer,
               ]),
             ),
           ),
         ),
-      ),
+      )),
     );
+  }
+
+  /// Con teclado (ordenador): las cifras y borrar también valen.
+  KeyEventResult _physicalKey(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    final ch = e.character;
+    if (ch != null && RegExp(r'^[0-9]$').hasMatch(ch)) {
+      _key(ch);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.backspace) {
+      _key('⌫');
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 }
 

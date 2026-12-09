@@ -1,8 +1,7 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
-import 'package:flutter/foundation.dart' show kReleaseMode, debugPrint;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode, debugPrint;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -24,9 +23,12 @@ import 'state/notifications.dart';
 import 'state/providers.dart';
 import 'sync/background.dart';
 import 'ui/lock.dart';
+import 'ui/web_lock.dart';
 import 'ui/guide.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
+import 'platform/info.dart';
+import 'platform/web_entry.dart';
 
 /// Paso del arranque que no es imprescindible: si falla, la app abre igual (y se reintenta en el siguiente arranque).
 Future<R?> _safe<R>(String what, Future<R> Function() f) async {
@@ -41,11 +43,13 @@ Future<R?> _safe<R>(String what, Future<R> Function() f) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Cliente web: sin sesión, primero la página de entrada.
+  if (await webNeedsSignIn()) return;
   // Registro de depuración anónimo (Sincronizar → Exportar registro): errores de pantalla y de fondo, sin su texto.
   try {
     await DebugLog.init(await getApplicationSupportDirectory());
   } catch (_) {}
-  DebugLog.add('app', 'inicio $appVersion · ${Platform.operatingSystem} ${Platform.operatingSystemVersion}');
+  DebugLog.add('app', 'inicio $appVersion · $osName $osVersion');
   final flutterOnError = FlutterError.onError;
   FlutterError.onError = (details) {
     DebugLog.error('pantalla', details.exception, details.stack);
@@ -70,7 +74,7 @@ Future<void> main() async {
         );
   }
   // Sincronizar con la app cerrada (si se activa en Sincronizar): WorkManager de Android.
-  if (Platform.isAndroid) await _safe('segundo plano', () => Workmanager().initialize(syncCallbackDispatcher));
+  if (isAndroid) await _safe('segundo plano', () => Workmanager().initialize(syncCallbackDispatcher));
   await initializeDateFormatting();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -102,7 +106,8 @@ Future<void> main() async {
   final accent = jarAccentKeyOf((await repo.jarColor(current.id)) ?? 0);
   // Introducción: solo la primera vez y sin datos (quien actualiza con movimientos no la ve; está en Más → Tutoriales).
   var showIntro = false;
-  if (prefs['tutorialDone'] != '1') {
+  // (En el navegador no: se entra con una cuenta que ya tiene sus datos; los tutoriales siguen en Más.)
+  if (prefs['tutorialDone'] != '1' && !kIsWeb) {
     final used = await repo.db.customSelect("SELECT 1 FROM transactions WHERE kind NOT IN ('opening', 'revaluation') LIMIT 1").get();
     if (used.isEmpty) {
       showIntro = true;
@@ -124,8 +129,11 @@ Future<void> main() async {
   // Precios de los fondos en segundo plano: sin red, la app arranca igual.
   final investments = Investments(repo, source: CombinedPriceSource());
   await _safe('valoraciones huérfanas', () => investments.cleanupOrphans()); // de la 0.6
-  unawaited(investments.refreshAll().catchError((Object _) {}));
-  unawaited(investments.refreshRates().catchError((Object _) => 0));
+  // En el navegador no se habla con nadie más que con el servidor (los precios llegan de los móviles al sincronizar).
+  if (!kIsWeb) {
+    unawaited(investments.refreshAll().catchError((Object _) {}));
+    unawaited(investments.refreshRates().catchError((Object _) => 0));
+  }
 
   runApp(ProviderScope(
     overrides: [
@@ -217,7 +225,11 @@ class _TupuCashAppState extends ConsumerState<TupuCashApp> with WidgetsBindingOb
       navigatorKey: appNavigatorKey = _navKey,
       // La guía va por encima de todas las pantallas (resalta lo que toca y deja tocarlo). El bloqueo, por encima de
       // todo: si estuviera solo en `home`, las pantallas abiertas encima de Inicio quedarían a la vista.
-      builder: (context, child) => LockGate(child: Stack(children: [child!, const Positioned.fill(child: GuideOverlay())])),
+      builder: (context, child) {
+        final app = Stack(children: [child!, const Positioned.fill(child: GuideOverlay())]);
+        // En el navegador, bloqueo por inactividad (contraseña o PIN del navegador); en el móvil, el de siempre.
+        return kIsWeb ? WebLockGate(child: app) : LockGate(child: app);
+      },
       home: const Shell(),
     );
   }

@@ -47,8 +47,10 @@ class SyncDb {
   Future<bool> installed() async =>
       (await db.customSelect("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_queue'").get()).isNotEmpty;
 
-  /// Crea las tablas y los triggers (si no estaban).
-  Future<void> install() async {
+  /// Crea las tablas y los triggers (si no estaban), todo de una vez (en el navegador cada escritura suelta va a disco).
+  Future<void> install() => db.transaction(_install);
+
+  Future<void> _install() async {
     await db.customStatement(
         'CREATE TABLE IF NOT EXISTS sync_queue (n INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, id TEXT NOT NULL, jar TEXT, UNIQUE (tbl, id))');
     await db.customStatement(

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -119,7 +120,8 @@ Future<void> showTxnActions(BuildContext context, WidgetRef ref, TxnView v) asyn
   final r = await showOptionsSheet<String>(context, title: author == null ? _label(s, v) : '${_label(s, v)} · ${s.addedBy(author)}', options: [
     if (edit && canDuplicate(v)) (label: s.edit, sub: s.editHint, trailing: null, value: 'edit', selected: false),
     if (edit && canDuplicate(v)) (label: s.duplicate, sub: s.duplicateHint, trailing: null, value: 'dup', selected: false),
-    (label: s.viewAttachments, sub: null, trailing: null, value: 'files', selected: false),
+    // Los adjuntos son ficheros del móvil: en el navegador no hay.
+    if (!kIsWeb) (label: s.viewAttachments, sub: null, trailing: null, value: 'files', selected: false),
     if (edit && v.account?.reconcileEnabled == true && v.txn.status == 'paid')
       v.lines.any((l) => l.accountId == v.account!.id && l.cleared)
           ? (label: s.unmarkReconciled, sub: null, trailing: null, value: 'unclear', selected: false)
