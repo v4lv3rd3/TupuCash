@@ -6039,6 +6039,32 @@ class $SchedulesTable extends Schedules
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _businessDayMeta = const VerificationMeta(
+    'businessDay',
+  );
+  @override
+  late final GeneratedColumn<bool> businessDay = GeneratedColumn<bool>(
+    'business_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("business_day" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _arrivalDaysMeta = const VerificationMeta(
+    'arrivalDays',
+  );
+  @override
+  late final GeneratedColumn<int> arrivalDays = GeneratedColumn<int>(
+    'arrival_days',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -6064,6 +6090,8 @@ class $SchedulesTable extends Schedules
     lastGenerated,
     remindDays,
     time,
+    businessDay,
+    arrivalDays,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -6240,6 +6268,24 @@ class $SchedulesTable extends Schedules
         time.isAcceptableOrUnknown(data['time']!, _timeMeta),
       );
     }
+    if (data.containsKey('business_day')) {
+      context.handle(
+        _businessDayMeta,
+        businessDay.isAcceptableOrUnknown(
+          data['business_day']!,
+          _businessDayMeta,
+        ),
+      );
+    }
+    if (data.containsKey('arrival_days')) {
+      context.handle(
+        _arrivalDaysMeta,
+        arrivalDays.isAcceptableOrUnknown(
+          data['arrival_days']!,
+          _arrivalDaysMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -6341,6 +6387,14 @@ class $SchedulesTable extends Schedules
         DriftSqlType.string,
         data['${effectivePrefix}time'],
       ),
+      businessDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}business_day'],
+      )!,
+      arrivalDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}arrival_days'],
+      ),
     );
   }
 
@@ -6388,6 +6442,14 @@ class Schedule extends DataClass implements Insertable<Schedule> {
 
   /// Hora del programado («HH:mm»), para el aviso del mismo día. null = sin hora (a la de los avisos de su tipo).
   final String? time;
+
+  /// Si la fecha cae en festivo o fin de semana, el movimiento va al siguiente día hábil (calendario de
+  /// `core/business_days.dart`). La ocurrencia sigue siendo la fecha nominal (`occurrence_date`).
+  final bool businessDay;
+
+  /// Transferencias: días hábiles que tarda en llegar el dinero a la otra cuenta (p. ej. del banco al bróker). Informativo
+  /// (el movimiento va con la fecha de salida); null = no se sabe o el mismo día.
+  final int? arrivalDays;
   const Schedule({
     required this.id,
     required this.createdAt,
@@ -6412,6 +6474,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     this.lastGenerated,
     this.remindDays,
     this.time,
+    required this.businessDay,
+    this.arrivalDays,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -6455,6 +6519,10 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     if (!nullToAbsent || time != null) {
       map['time'] = Variable<String>(time);
     }
+    map['business_day'] = Variable<bool>(businessDay);
+    if (!nullToAbsent || arrivalDays != null) {
+      map['arrival_days'] = Variable<int>(arrivalDays);
+    }
     return map;
   }
 
@@ -6497,6 +6565,10 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           ? const Value.absent()
           : Value(remindDays),
       time: time == null && nullToAbsent ? const Value.absent() : Value(time),
+      businessDay: Value(businessDay),
+      arrivalDays: arrivalDays == null && nullToAbsent
+          ? const Value.absent()
+          : Value(arrivalDays),
     );
   }
 
@@ -6529,6 +6601,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       lastGenerated: serializer.fromJson<String?>(json['lastGenerated']),
       remindDays: serializer.fromJson<int?>(json['remindDays']),
       time: serializer.fromJson<String?>(json['time']),
+      businessDay: serializer.fromJson<bool>(json['businessDay']),
+      arrivalDays: serializer.fromJson<int?>(json['arrivalDays']),
     );
   }
   @override
@@ -6558,6 +6632,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       'lastGenerated': serializer.toJson<String?>(lastGenerated),
       'remindDays': serializer.toJson<int?>(remindDays),
       'time': serializer.toJson<String?>(time),
+      'businessDay': serializer.toJson<bool>(businessDay),
+      'arrivalDays': serializer.toJson<int?>(arrivalDays),
     };
   }
 
@@ -6585,6 +6661,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     Value<String?> lastGenerated = const Value.absent(),
     Value<int?> remindDays = const Value.absent(),
     Value<String?> time = const Value.absent(),
+    bool? businessDay,
+    Value<int?> arrivalDays = const Value.absent(),
   }) => Schedule(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -6613,6 +6691,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
         : this.lastGenerated,
     remindDays: remindDays.present ? remindDays.value : this.remindDays,
     time: time.present ? time.value : this.time,
+    businessDay: businessDay ?? this.businessDay,
+    arrivalDays: arrivalDays.present ? arrivalDays.value : this.arrivalDays,
   );
   Schedule copyWithCompanion(SchedulesCompanion data) {
     return Schedule(
@@ -6651,6 +6731,12 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           ? data.remindDays.value
           : this.remindDays,
       time: data.time.present ? data.time.value : this.time,
+      businessDay: data.businessDay.present
+          ? data.businessDay.value
+          : this.businessDay,
+      arrivalDays: data.arrivalDays.present
+          ? data.arrivalDays.value
+          : this.arrivalDays,
     );
   }
 
@@ -6679,7 +6765,9 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           ..write('autoPost: $autoPost, ')
           ..write('lastGenerated: $lastGenerated, ')
           ..write('remindDays: $remindDays, ')
-          ..write('time: $time')
+          ..write('time: $time, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('arrivalDays: $arrivalDays')
           ..write(')'))
         .toString();
   }
@@ -6709,6 +6797,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     lastGenerated,
     remindDays,
     time,
+    businessDay,
+    arrivalDays,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -6736,7 +6826,9 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           other.autoPost == this.autoPost &&
           other.lastGenerated == this.lastGenerated &&
           other.remindDays == this.remindDays &&
-          other.time == this.time);
+          other.time == this.time &&
+          other.businessDay == this.businessDay &&
+          other.arrivalDays == this.arrivalDays);
 }
 
 class SchedulesCompanion extends UpdateCompanion<Schedule> {
@@ -6763,6 +6855,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
   final Value<String?> lastGenerated;
   final Value<int?> remindDays;
   final Value<String?> time;
+  final Value<bool> businessDay;
+  final Value<int?> arrivalDays;
   final Value<int> rowid;
   const SchedulesCompanion({
     this.id = const Value.absent(),
@@ -6788,6 +6882,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     this.lastGenerated = const Value.absent(),
     this.remindDays = const Value.absent(),
     this.time = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.arrivalDays = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SchedulesCompanion.insert({
@@ -6814,6 +6910,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     this.lastGenerated = const Value.absent(),
     this.remindDays = const Value.absent(),
     this.time = const Value.absent(),
+    this.businessDay = const Value.absent(),
+    this.arrivalDays = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -6847,6 +6945,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     Expression<String>? lastGenerated,
     Expression<int>? remindDays,
     Expression<String>? time,
+    Expression<bool>? businessDay,
+    Expression<int>? arrivalDays,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -6873,6 +6973,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
       if (lastGenerated != null) 'last_generated': lastGenerated,
       if (remindDays != null) 'remind_days': remindDays,
       if (time != null) 'time': time,
+      if (businessDay != null) 'business_day': businessDay,
+      if (arrivalDays != null) 'arrival_days': arrivalDays,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -6901,6 +7003,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     Value<String?>? lastGenerated,
     Value<int?>? remindDays,
     Value<String?>? time,
+    Value<bool>? businessDay,
+    Value<int?>? arrivalDays,
     Value<int>? rowid,
   }) {
     return SchedulesCompanion(
@@ -6927,6 +7031,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
       lastGenerated: lastGenerated ?? this.lastGenerated,
       remindDays: remindDays ?? this.remindDays,
       time: time ?? this.time,
+      businessDay: businessDay ?? this.businessDay,
+      arrivalDays: arrivalDays ?? this.arrivalDays,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -7003,6 +7109,12 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     if (time.present) {
       map['time'] = Variable<String>(time.value);
     }
+    if (businessDay.present) {
+      map['business_day'] = Variable<bool>(businessDay.value);
+    }
+    if (arrivalDays.present) {
+      map['arrival_days'] = Variable<int>(arrivalDays.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -7035,6 +7147,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
           ..write('lastGenerated: $lastGenerated, ')
           ..write('remindDays: $remindDays, ')
           ..write('time: $time, ')
+          ..write('businessDay: $businessDay, ')
+          ..write('arrivalDays: $arrivalDays, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -9134,6 +9248,17 @@ class $AssetsTable extends Assets with TableInfo<$AssetsTable, Asset> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _minFractionMeta = const VerificationMeta(
+    'minFraction',
+  );
+  @override
+  late final GeneratedColumn<String> minFraction = GeneratedColumn<String>(
+    'min_fraction',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -9152,6 +9277,7 @@ class $AssetsTable extends Assets with TableInfo<$AssetsTable, Asset> {
     scale,
     autoPrice,
     lastFetch,
+    minFraction,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -9268,6 +9394,15 @@ class $AssetsTable extends Assets with TableInfo<$AssetsTable, Asset> {
         lastFetch.isAcceptableOrUnknown(data['last_fetch']!, _lastFetchMeta),
       );
     }
+    if (data.containsKey('min_fraction')) {
+      context.handle(
+        _minFractionMeta,
+        minFraction.isAcceptableOrUnknown(
+          data['min_fraction']!,
+          _minFractionMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -9341,6 +9476,10 @@ class $AssetsTable extends Assets with TableInfo<$AssetsTable, Asset> {
         DriftSqlType.int,
         data['${effectivePrefix}last_fetch'],
       ),
+      minFraction: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}min_fraction'],
+      ),
     );
   }
 
@@ -9377,6 +9516,10 @@ class Asset extends DataClass implements Insertable<Asset> {
   final int scale;
   final bool autoPrice;
   final int? lastFetch;
+
+  /// Fracción mínima que se puede comprar (decimal en texto: «1», «0.01», «0.0001»). Al invertir una aportación solo se
+  /// compran fracciones enteras; lo que sobra se queda como efectivo en la cuenta. null = cualquier cantidad.
+  final String? minFraction;
   const Asset({
     required this.id,
     required this.createdAt,
@@ -9394,6 +9537,7 @@ class Asset extends DataClass implements Insertable<Asset> {
     required this.scale,
     required this.autoPrice,
     this.lastFetch,
+    this.minFraction,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -9417,6 +9561,9 @@ class Asset extends DataClass implements Insertable<Asset> {
     map['auto_price'] = Variable<bool>(autoPrice);
     if (!nullToAbsent || lastFetch != null) {
       map['last_fetch'] = Variable<int>(lastFetch);
+    }
+    if (!nullToAbsent || minFraction != null) {
+      map['min_fraction'] = Variable<String>(minFraction);
     }
     return map;
   }
@@ -9443,6 +9590,9 @@ class Asset extends DataClass implements Insertable<Asset> {
       lastFetch: lastFetch == null && nullToAbsent
           ? const Value.absent()
           : Value(lastFetch),
+      minFraction: minFraction == null && nullToAbsent
+          ? const Value.absent()
+          : Value(minFraction),
     );
   }
 
@@ -9468,6 +9618,7 @@ class Asset extends DataClass implements Insertable<Asset> {
       scale: serializer.fromJson<int>(json['scale']),
       autoPrice: serializer.fromJson<bool>(json['autoPrice']),
       lastFetch: serializer.fromJson<int?>(json['lastFetch']),
+      minFraction: serializer.fromJson<String?>(json['minFraction']),
     );
   }
   @override
@@ -9490,6 +9641,7 @@ class Asset extends DataClass implements Insertable<Asset> {
       'scale': serializer.toJson<int>(scale),
       'autoPrice': serializer.toJson<bool>(autoPrice),
       'lastFetch': serializer.toJson<int?>(lastFetch),
+      'minFraction': serializer.toJson<String?>(minFraction),
     };
   }
 
@@ -9510,6 +9662,7 @@ class Asset extends DataClass implements Insertable<Asset> {
     int? scale,
     bool? autoPrice,
     Value<int?> lastFetch = const Value.absent(),
+    Value<String?> minFraction = const Value.absent(),
   }) => Asset(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -9527,6 +9680,7 @@ class Asset extends DataClass implements Insertable<Asset> {
     scale: scale ?? this.scale,
     autoPrice: autoPrice ?? this.autoPrice,
     lastFetch: lastFetch.present ? lastFetch.value : this.lastFetch,
+    minFraction: minFraction.present ? minFraction.value : this.minFraction,
   );
   Asset copyWithCompanion(AssetsCompanion data) {
     return Asset(
@@ -9546,6 +9700,9 @@ class Asset extends DataClass implements Insertable<Asset> {
       scale: data.scale.present ? data.scale.value : this.scale,
       autoPrice: data.autoPrice.present ? data.autoPrice.value : this.autoPrice,
       lastFetch: data.lastFetch.present ? data.lastFetch.value : this.lastFetch,
+      minFraction: data.minFraction.present
+          ? data.minFraction.value
+          : this.minFraction,
     );
   }
 
@@ -9567,7 +9724,8 @@ class Asset extends DataClass implements Insertable<Asset> {
           ..write('currency: $currency, ')
           ..write('scale: $scale, ')
           ..write('autoPrice: $autoPrice, ')
-          ..write('lastFetch: $lastFetch')
+          ..write('lastFetch: $lastFetch, ')
+          ..write('minFraction: $minFraction')
           ..write(')'))
         .toString();
   }
@@ -9590,6 +9748,7 @@ class Asset extends DataClass implements Insertable<Asset> {
     scale,
     autoPrice,
     lastFetch,
+    minFraction,
   );
   @override
   bool operator ==(Object other) =>
@@ -9610,7 +9769,8 @@ class Asset extends DataClass implements Insertable<Asset> {
           other.currency == this.currency &&
           other.scale == this.scale &&
           other.autoPrice == this.autoPrice &&
-          other.lastFetch == this.lastFetch);
+          other.lastFetch == this.lastFetch &&
+          other.minFraction == this.minFraction);
 }
 
 class AssetsCompanion extends UpdateCompanion<Asset> {
@@ -9630,6 +9790,7 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
   final Value<int> scale;
   final Value<bool> autoPrice;
   final Value<int?> lastFetch;
+  final Value<String?> minFraction;
   final Value<int> rowid;
   const AssetsCompanion({
     this.id = const Value.absent(),
@@ -9648,6 +9809,7 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
     this.scale = const Value.absent(),
     this.autoPrice = const Value.absent(),
     this.lastFetch = const Value.absent(),
+    this.minFraction = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   AssetsCompanion.insert({
@@ -9667,6 +9829,7 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
     this.scale = const Value.absent(),
     this.autoPrice = const Value.absent(),
     this.lastFetch = const Value.absent(),
+    this.minFraction = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -9690,6 +9853,7 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
     Expression<int>? scale,
     Expression<bool>? autoPrice,
     Expression<int>? lastFetch,
+    Expression<String>? minFraction,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -9709,6 +9873,7 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
       if (scale != null) 'scale': scale,
       if (autoPrice != null) 'auto_price': autoPrice,
       if (lastFetch != null) 'last_fetch': lastFetch,
+      if (minFraction != null) 'min_fraction': minFraction,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -9730,6 +9895,7 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
     Value<int>? scale,
     Value<bool>? autoPrice,
     Value<int?>? lastFetch,
+    Value<String?>? minFraction,
     Value<int>? rowid,
   }) {
     return AssetsCompanion(
@@ -9749,6 +9915,7 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
       scale: scale ?? this.scale,
       autoPrice: autoPrice ?? this.autoPrice,
       lastFetch: lastFetch ?? this.lastFetch,
+      minFraction: minFraction ?? this.minFraction,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -9804,6 +9971,9 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
     if (lastFetch.present) {
       map['last_fetch'] = Variable<int>(lastFetch.value);
     }
+    if (minFraction.present) {
+      map['min_fraction'] = Variable<String>(minFraction.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -9829,6 +9999,7 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
           ..write('scale: $scale, ')
           ..write('autoPrice: $autoPrice, ')
           ..write('lastFetch: $lastFetch, ')
+          ..write('minFraction: $minFraction, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -18177,6 +18348,8 @@ typedef $$SchedulesTableCreateCompanionBuilder = SchedulesCompanion Function({
   Value<String?> lastGenerated,
   Value<int?> remindDays,
   Value<String?> time,
+  Value<bool> businessDay,
+  Value<int?> arrivalDays,
   Value<int> rowid,
 });
 typedef $$SchedulesTableUpdateCompanionBuilder = SchedulesCompanion Function({
@@ -18203,6 +18376,8 @@ typedef $$SchedulesTableUpdateCompanionBuilder = SchedulesCompanion Function({
   Value<String?> lastGenerated,
   Value<int?> remindDays,
   Value<String?> time,
+  Value<bool> businessDay,
+  Value<int?> arrivalDays,
   Value<int> rowid,
 });
 
@@ -18327,6 +18502,16 @@ class $$SchedulesTableFilterComposer
 
   ColumnFilters<String> get time => $composableBuilder(
     column: $table.time,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get arrivalDays => $composableBuilder(
+    column: $table.arrivalDays,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -18454,6 +18639,16 @@ class $$SchedulesTableOrderingComposer
     column: $table.time,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get arrivalDays => $composableBuilder(
+    column: $table.arrivalDays,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SchedulesTableAnnotationComposer
@@ -18545,6 +18740,16 @@ class $$SchedulesTableAnnotationComposer
 
   GeneratedColumn<String> get time =>
       $composableBuilder(column: $table.time, builder: (column) => column);
+
+  GeneratedColumn<bool> get businessDay => $composableBuilder(
+    column: $table.businessDay,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get arrivalDays => $composableBuilder(
+    column: $table.arrivalDays,
+    builder: (column) => column,
+  );
 }
 
 class $$SchedulesTableTableManager
@@ -18598,6 +18803,8 @@ class $$SchedulesTableTableManager
                 Value<String?> lastGenerated = const Value.absent(),
                 Value<int?> remindDays = const Value.absent(),
                 Value<String?> time = const Value.absent(),
+                Value<bool> businessDay = const Value.absent(),
+                Value<int?> arrivalDays = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SchedulesCompanion(
                 id: id,
@@ -18623,6 +18830,8 @@ class $$SchedulesTableTableManager
                 lastGenerated: lastGenerated,
                 remindDays: remindDays,
                 time: time,
+                businessDay: businessDay,
+                arrivalDays: arrivalDays,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -18650,6 +18859,8 @@ class $$SchedulesTableTableManager
                 Value<String?> lastGenerated = const Value.absent(),
                 Value<int?> remindDays = const Value.absent(),
                 Value<String?> time = const Value.absent(),
+                Value<bool> businessDay = const Value.absent(),
+                Value<int?> arrivalDays = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SchedulesCompanion.insert(
                 id: id,
@@ -18675,6 +18886,8 @@ class $$SchedulesTableTableManager
                 lastGenerated: lastGenerated,
                 remindDays: remindDays,
                 time: time,
+                businessDay: businessDay,
+                arrivalDays: arrivalDays,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -19611,6 +19824,7 @@ typedef $$AssetsTableCreateCompanionBuilder = AssetsCompanion Function({
   Value<int> scale,
   Value<bool> autoPrice,
   Value<int?> lastFetch,
+  Value<String?> minFraction,
   Value<int> rowid,
 });
 typedef $$AssetsTableUpdateCompanionBuilder = AssetsCompanion Function({
@@ -19630,6 +19844,7 @@ typedef $$AssetsTableUpdateCompanionBuilder = AssetsCompanion Function({
   Value<int> scale,
   Value<bool> autoPrice,
   Value<int?> lastFetch,
+  Value<String?> minFraction,
   Value<int> rowid,
 });
 
@@ -19719,6 +19934,11 @@ class $$AssetsTableFilterComposer
 
   ColumnFilters<int> get lastFetch => $composableBuilder(
     column: $table.lastFetch,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get minFraction => $composableBuilder(
+    column: $table.minFraction,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -19811,6 +20031,11 @@ class $$AssetsTableOrderingComposer
     column: $table.lastFetch,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get minFraction => $composableBuilder(
+    column: $table.minFraction,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$AssetsTableAnnotationComposer
@@ -19869,6 +20094,11 @@ class $$AssetsTableAnnotationComposer
 
   GeneratedColumn<int> get lastFetch =>
       $composableBuilder(column: $table.lastFetch, builder: (column) => column);
+
+  GeneratedColumn<String> get minFraction => $composableBuilder(
+    column: $table.minFraction,
+    builder: (column) => column,
+  );
 }
 
 class $$AssetsTableTableManager
@@ -19915,6 +20145,7 @@ class $$AssetsTableTableManager
                 Value<int> scale = const Value.absent(),
                 Value<bool> autoPrice = const Value.absent(),
                 Value<int?> lastFetch = const Value.absent(),
+                Value<String?> minFraction = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AssetsCompanion(
                 id: id,
@@ -19933,6 +20164,7 @@ class $$AssetsTableTableManager
                 scale: scale,
                 autoPrice: autoPrice,
                 lastFetch: lastFetch,
+                minFraction: minFraction,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -19953,6 +20185,7 @@ class $$AssetsTableTableManager
                 Value<int> scale = const Value.absent(),
                 Value<bool> autoPrice = const Value.absent(),
                 Value<int?> lastFetch = const Value.absent(),
+                Value<String?> minFraction = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AssetsCompanion.insert(
                 id: id,
@@ -19971,6 +20204,7 @@ class $$AssetsTableTableManager
                 scale: scale,
                 autoPrice: autoPrice,
                 lastFetch: lastFetch,
+                minFraction: minFraction,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

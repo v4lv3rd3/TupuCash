@@ -23,6 +23,7 @@ bool isPortableSetting(String key) =>
     const {
       'theme', 'locale', 'accent', 'accentPerJar', 'todaySummary', 'simple', 'privacy', 'notify', 'notifyV', 'updateEvery',
       'autoBackupHours', 'extBackupDays', 'csvPresets', 'jar', 'tutorialDone', 'qeDrafts', 'qeSwipe',
+      'bizRegion', 'bizExtra', 'bizRemoved', // festivos de los días hábiles
     }.contains(key) ||
     key.startsWith('lastAccount:') ||
     key.startsWith('defaultAccount:') ||

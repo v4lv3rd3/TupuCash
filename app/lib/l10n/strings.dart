@@ -889,6 +889,33 @@ class S {
   String get buyDay => _('Día de compra', 'Purchase day');
   String get dayHint => _('Del 1 al 28 (existe todos los meses)', 'From 1 to 28 (exists every month)');
   String get investDelay => _('Días hasta que se invierte', 'Days until invested');
+  String get editContribution => _('Aportación programada', 'Scheduled contribution');
+  String get arrivalDays => _('Días hábiles hasta que llega', 'Business days until it arrives');
+  String get arrivalDaysHint => _('Del banco al bróker (p. ej. 2: sale el 28 y llega el 30)', 'From your bank to your broker (e.g. 2: leaves on the 28th, arrives on the 30th)');
+  String get businessDayOpt => _('Si cae en festivo o fin de semana, el siguiente día hábil', 'If it falls on a holiday or weekend, the next business day');
+  String get businessDayOptSub => _('Para el día de salida y el de compra', 'For both the transfer day and the purchase day');
+  String get nextDates => _('Próximas fechas', 'Next dates');
+  String flowDates(String send, String arrive, String buy) => _('Sale el $send · llega el $arrive · se compra el $buy', 'Leaves on $send · arrives on $arrive · bought on $buy');
+  String flowDatesDirect(String send, String buy) => _('Sale el $send · se invierte el $buy', 'Leaves on $send · invested on $buy');
+  String get deleteContribution => _('Borrar esta aportación', 'Delete this contribution');
+  String get deleteContributionQ => _('¿Borrar la aportación programada?', 'Delete the scheduled contribution?');
+  String get deleteContributionBody => _('Lo ya apuntado se queda; se quitan las próximas.', 'What is already recorded stays; the upcoming ones are removed.');
+  String get onBusinessDays => _('en día hábil', 'on business days');
+  String arrivesIn(int d) => _(d == 1 ? 'llega en 1 día hábil' : 'llega en $d días hábiles', d == 1 ? 'arrives in 1 business day' : 'arrives in $d business days');
+  String get minFraction => _('Fracción mínima de compra', 'Minimum purchase fraction');
+  String get minFractionHint => _('Lo más pequeño que se puede comprar: 1 (enteras), 0,01… Lo que no llega a otra fracción se queda como efectivo.',
+      'The smallest amount you can buy: 1 (whole), 0.01… Whatever does not reach another fraction stays as cash.');
+  String get minFractionAny => _('Cualquier cantidad', 'Any amount');
+  String minFractionValue(String f) => _('De $f en $f', 'In steps of $f');
+  String get holidays => _('Días hábiles y festivos', 'Business days and holidays');
+  String get holidaysHint => _('Se calculan solos cada año. Si algún día tu banco o tu bróker no abre (o abre en uno de estos), cámbialo aquí.',
+      'They are worked out every year. If your bank or broker is closed on another day (or open on one of these), change it here.');
+  String get regionMadrid => _('Nacionales y de Madrid', 'Spain and Madrid');
+  String get regionSpain => _('Solo nacionales', 'Spain only');
+  String get addHoliday => _('Añadir un festivo', 'Add a holiday');
+  String get addedByYou => _('Añadido por ti', 'Added by you');
+  String get notAHoliday => _('No cuenta como festivo', 'Not counted as a holiday');
+  String holidaysRowSub(String region) => _('$region · tocar para verlos o cambiarlos', '$region · tap to see or change them');
   String get investDelayHint => _('0 si se compra el mismo día que llega el dinero', '0 if bought the same day the money arrives');
   String contribSummaryVia(String from, String mid, int send, int buy) =>
       _('Cada mes: el día $send de $from a $mid, y el día $buy se compra.', 'Every month: on day $send from $from to $mid, and on day $buy it is bought.');
@@ -1189,15 +1216,22 @@ class S {
         _ => _('Sistema', 'System'),
       };
 
-  String dayLabel(DateTime d, DateTime today) {
+  /// «Martes 17» (o «Hoy · miércoles 9»…). Con [withMonth], también el mes (y el año si no es el actual):
+  /// «Martes 17 de diciembre», «Tuesday, December 17».
+  String dayLabel(DateTime d, DateTime today, {bool withMonth = false}) {
     final diff = DateTime(today.year, today.month, today.day).difference(DateTime(d.year, d.month, d.day)).inDays;
     final wd = _en
         ? const ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][d.weekday - 1]
         : const ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][d.weekday - 1];
-    if (diff == 0) return _('Hoy · $wd ${d.day}', 'Today · $wd ${d.day}');
-    if (diff == 1) return _('Ayer · $wd ${d.day}', 'Yesterday · $wd ${d.day}');
-    if (diff < 0) return _('Próximo · $wd ${d.day}', 'Upcoming · $wd ${d.day}');
-    return _en ? '$wd ${d.day}' : '${wd[0].toUpperCase()}${wd.substring(1)} ${d.day}';
+    const esM = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const enM = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    final year = d.year != today.year ? (_en ? ', ${d.year}' : ' de ${d.year}') : '';
+    final day = !withMonth ? '${d.day}' : (_en ? '${enM[d.month - 1]} ${d.day}$year' : '${d.day} de ${esM[d.month - 1]}$year');
+    final wdDay = _en && withMonth ? '$wd, $day' : '$wd $day';
+    if (diff == 0) return _('Hoy · $wdDay', 'Today · $wdDay');
+    if (diff == 1) return _('Ayer · $wdDay', 'Yesterday · $wdDay');
+    if (diff < 0) return _('Próximo · $wdDay', 'Upcoming · $wdDay');
+    return _en ? wdDay : '${wdDay[0].toUpperCase()}${wdDay.substring(1)}';
   }
 
   String monthYear(DateTime d) {
@@ -1206,6 +1240,12 @@ class S {
     const en = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
       'November', 'December'];
     return '${(_en ? en : es)[d.month - 1]} ${d.year}';
+  }
+
+  /// «lun 28 dic» / «Mon, Dec 28».
+  String weekdayShortDate(DateTime d) {
+    final wd = _en ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d.weekday - 1] : const ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'][d.weekday - 1];
+    return _en ? '$wd, ${shortDate(d)}' : '$wd ${shortDate(d)}';
   }
 
   String shortDate(DateTime d) {

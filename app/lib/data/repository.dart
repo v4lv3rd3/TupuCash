@@ -896,6 +896,8 @@ class Repository {
     bool autoPost = true,
     String? lastGenerated,
     String? time,
+    bool businessDay = false,
+    int? arrivalDays,
   }) async {
     final id = newId();
     final now = nowMs();
@@ -904,14 +906,26 @@ class Repository {
           toAccountId: Value(toAccountId), categoryId: Value(categoryId), amountMinor: amountMinor,
           toAmountMinor: Value(toAmountMinor), note: Value(note), freq: Value(freq), interval: Value(interval),
           startDate: startDate, endDate: Value(endDate), autoPost: Value(autoPost), lastGenerated: Value(lastGenerated),
-          time: Value(time),
+          time: Value(time), businessDay: Value(businessDay), arrivalDays: Value(arrivalDays),
         ));
     await recurring.runAll();
     return id;
   }
 
   /// Cambia un programado: las ocurrencias futuras aún no pagadas se regeneran con los datos nuevos.
-  Future<void> updateSchedule(String id, {int? amountMinor, String? note, String? freq, int? interval, Value<String?> endDate = const Value.absent(), bool? autoPost}) async {
+  /// [startDate]: otro día (las ocurrencias siguen desde ahí). [businessDay], [arrivalDays]: ver `Schedules`.
+  Future<void> updateSchedule(String id,
+      {int? amountMinor,
+      String? note,
+      String? freq,
+      int? interval,
+      Value<String?> endDate = const Value.absent(),
+      bool? autoPost,
+      String? accountId,
+      String? toAccountId,
+      String? startDate,
+      bool? businessDay,
+      Value<int?> arrivalDays = const Value.absent()}) async {
     final today = dateKey(DateTime.now());
     await _dropFuturePlanned(id, today);
     await (db.update(db.schedules)..where((x) => x.id.equals(id))).write(SchedulesCompanion(
@@ -921,6 +935,11 @@ class Repository {
           interval: interval == null ? const Value.absent() : Value(interval),
           endDate: endDate,
           autoPost: autoPost == null ? const Value.absent() : Value(autoPost),
+          accountId: accountId == null ? const Value.absent() : Value(accountId),
+          toAccountId: toAccountId == null ? const Value.absent() : Value(toAccountId),
+          startDate: startDate == null ? const Value.absent() : Value(startDate),
+          businessDay: businessDay == null ? const Value.absent() : Value(businessDay),
+          arrivalDays: arrivalDays,
           lastGenerated: Value(today),
           updatedAt: Value(nowMs()),
         ));

@@ -139,7 +139,7 @@ class AccountPage extends ConsumerWidget {
           for (final day in _byDay(txns.take(150))) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
-              child: Text(s.dayLabel(parseDateKey(day.first.txn.date), DateTime.now()),
+              child: Text(s.dayLabel(parseDateKey(day.first.txn.date), DateTime.now(), withMonth: true),
                   style: T.tx(13, FontWeight.w700, T.textDim)),
             ),
             Panel(

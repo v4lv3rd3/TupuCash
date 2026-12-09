@@ -12,6 +12,7 @@ import 'package:tupucash/main.dart';
 import 'package:tupucash/state/providers.dart';
 import 'package:tupucash/ui/account_page.dart' show AccountPage, AccountSettingsPage;
 import 'package:tupucash/ui/balance.dart' show BalancePage;
+import 'package:tupucash/ui/fund.dart' show ContributionPage;
 import 'package:tupucash/ui/charts.dart' show BalanceBars;
 import 'package:tupucash/ui/jar_picker.dart' show JarChip;
 import 'package:tupucash/ui/guide.dart' show appNavigatorKey;
@@ -606,8 +607,10 @@ void main() {
     await settle(tester);
     await tester.enterText(find.byType(TextField).first, '150');
     await tester.pump();
-    await tester.ensureVisible(find.text('Guardar'));
+    await tester.scrollUntilVisible(find.text('Guardar'), 300,
+        scrollable: find.descendant(of: find.byType(ContributionPage), matching: find.byType(Scrollable)).first);
     await settle(tester);
+    expect(find.textContaining('Sale el'), findsWidgets, reason: 'próximas fechas: sale, llega y se compra');
     await tester.tap(find.text('Guardar'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await settle(tester);
@@ -620,6 +623,8 @@ void main() {
     expect((name(out.toAccountId), out.amountMinor, out.freq, out.startDate.substring(8)), ('MyInvestor', 15000, 'month', '28'));
     expect((name(buy.toAccountId), buy.amountMinor, buy.startDate.substring(8)), ('S&P500', 15000, '06'));
     expect(buy.startDate.compareTo(out.startDate), greaterThan(0), reason: 'la compra va después del envío');
+    expect(out.businessDay && buy.businessDay, isTrue, reason: 'por defecto, en día hábil (festivos)');
+    expect(out.arrivalDays, 2, reason: 'llega al bróker en 2 días hábiles');
   });
 
   testWidgets('cada hucha con su color: al cambiar de hucha cambia el acento; el nombre se recoge solo', (tester) async {

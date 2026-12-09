@@ -208,6 +208,46 @@ void main() {
     expect(await balance(cartera), before);
   });
 
+  test('fracción mínima (fondo único desde el bróker): se compran fracciones enteras y el resto sigue en el bróker', () async {
+    final broker = await repo.createAccount(jarId: jar, name: 'MyInvestor efectivo', group: 'available', currency: 'EUR', openingMinor: 0, locale: 'es');
+    await inv.setupFund(accountId: fund, name: 'S&P500', isinOrSymbol: 'X', units: 10, asOf: '2026-11-01');
+    await inv.setMinFraction((await inv.info(fund))!.asset.id, '0.1');
+    await repo.addTransfer(jarId: jar, fromAccountId: bank.id, toAccountId: broker, amountMinor: 30000, currency: 'EUR', date: '2026-11-02');
+    // El día de compra pasan 300 € al fondo; a 110 € solo caben 2,7 participaciones (297 €).
+    await repo.addTransfer(jarId: jar, fromAccountId: broker, toAccountId: fund, amountMinor: 30000, currency: 'EUR', date: '2026-11-05');
+    await inv.refresh(await acc(fund), force: true);
+    final i = (await inv.info(fund))!;
+    expect(i.units, closeTo(12.7, 1e-9));
+    expect(await balance(broker), 300, reason: 'sobran 3 € en el efectivo del bróker (y ahí se remuneran)');
+    expect(await balance(fund), (12.7 * 11000).round());
+    // Repetir no cambia nada.
+    await inv.refresh(await acc(fund), force: true);
+    expect(await balance(broker), 300);
+    expect((await inv.info(fund))!.units, closeTo(12.7, 1e-9));
+  });
+
+  test('fracción mínima en una cartera: lo que no llega a otra fracción se queda en el efectivo', () async {
+    final cartera = await repo.createAccount(jarId: jar, name: 'MyInvestor', group: 'investment', currency: 'EUR', openingMinor: 0, locale: 'es');
+    await db.customStatement("UPDATE transactions SET date = '2026-10-01' WHERE kind = 'opening'");
+    final quotes = await src.search('X');
+    final a = await inv.addPosition(accountId: cartera, name: '', isinOrSymbol: 'X', units: 0, quote: quotes.firstWhere((q) => q.currency == 'EUR'));
+    await inv.setMinFraction(a, '1');
+    var info = (await inv.portfolio(cartera))!;
+    await inv.setAllocation(info.positions.first.position.id, 100);
+    await db.customStatement("UPDATE positions SET units_since = '2026-11-01'");
+    await repo.addTransfer(jarId: jar, fromAccountId: bank.id, toAccountId: cartera, amountMinor: 25000, currency: 'EUR', date: '2026-11-05');
+    await inv.refresh(await acc(cartera), force: true);
+    info = (await inv.portfolio(cartera))!;
+    expect(info.positions.first.units, closeTo(2, 1e-9), reason: '250 € a 110 €: 2 acciones enteras (220 €)');
+    expect(info.cashMinor, 3000, reason: 'sobran 30 € de efectivo');
+    expect(await balance(cartera), info.valueMinor);
+    expect(Investments.buyable(info.positions.first.asset, 25000, 110), (2000000, 22000));
+    // Una fracción rara no impide comprar (se compra todo, como sin fracción mínima).
+    expect(Investments.buyable(info.positions.first.asset.copyWith(minFraction: const Value('Infinity')), 25000, 110).$2, 25000);
+    await inv.setMinFraction(a, 'NaN');
+    expect((await inv.portfolio(cartera))!.positions.first.asset.minFraction, isNull);
+  });
+
   test('un fondo único pasa a cartera al añadir otra posición, sin perder sus unidades', () async {
     await inv.setupFund(accountId: fund, name: 'S&P500', isinOrSymbol: 'X', units: 10, asOf: '2026-11-01');
     await inv.refresh(await acc(fund), force: true);

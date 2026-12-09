@@ -54,6 +54,26 @@ class Investments {
 
   static int _pow10(int n) => math.pow(10, n).toInt();
 
+  /// Lo que se compra con [amountMinor] a [price] en fracciones enteras de [asset] (su fracción mínima): (unidades en la
+  /// escala del activo, lo gastado). Sin fracción mínima, todo.
+  static (int units, int spent) buyable(Asset asset, int amountMinor, double price) {
+    final exact = amountMinor / 100 / price * _pow10(asset.scale);
+    final frac = double.tryParse((asset.minFraction ?? '').replaceAll(',', '.'));
+    // Un valor raro (de otra versión o mal escrito) no debe impedir comprar: como si no hubiera fracción mínima.
+    if (frac == null || !frac.isFinite || frac <= 0 || frac > 1e6) return (exact.round(), amountMinor);
+    final step = math.max(1, (frac * _pow10(asset.scale)).round());
+    final units = (exact / step + 1e-9).floor() * step;
+    return (units, (units / _pow10(asset.scale) * price * 100).round());
+  }
+
+  /// Fracción mínima de compra de un activo («0.01», «1»…; null o vacío = cualquier cantidad).
+  Future<void> setMinFraction(String assetId, String? fraction) async {
+    final f = fraction?.trim().replaceAll(',', '.');
+    final n = f == null ? null : double.tryParse(f);
+    final v = n == null || !n.isFinite || n <= 0 || n > 1e6 ? null : f;
+    await (db.update(db.assets)..where((a) => a.id.equals(assetId))).write(AssetsCompanion(minFraction: Value(v), updatedAt: Value(nowMs())));
+  }
+
   Future<Asset?> assetOf(Account a) async =>
       a.assetId == null ? null : (db.select(db.assets)..where((x) => x.id.equals(a.assetId!) & x.deletedAt.isNull())).getSingleOrNull();
 
@@ -412,7 +432,7 @@ class Investments {
     if (asset == null || acc.unitsSince == null) return 0;
     final rows = await db.customSelect(
       '''
-      SELECT l.id AS id, l.amount_minor AS v, t.date AS d FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
+      SELECT l.id AS id, l.amount_minor AS v, t.date AS d, t.id AS t, t.kind AS k FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
       WHERE l.account_id = ? AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND t.status = 'paid'
         AND t.date > ? AND l.quantity_minor IS NULL AND t.kind NOT IN ('revaluation', 'adjustment', 'opening')
       ''',
@@ -425,12 +445,35 @@ class Investments {
       if (date.compareTo(dateKey(DateTime.now())) > 0) continue; // aún no se ha comprado: sigue pendiente
       final price = await _priceOnOrAfter(asset.id, date) ?? (asset.autoPrice ? null : (await priceAt(asset.id, date))?.$2);
       if (price == null || price <= 0) continue;
-      final units = (r.read<int>('v') / 100 / price * _pow10(asset.scale)).round();
+      final v = r.read<int>('v');
+      var units = (v / 100 / price * _pow10(asset.scale)).round();
+      // Con fracción mínima, una aportación que llega de otra cuenta (p. ej. el efectivo del bróker) solo compra
+      // fracciones enteras: la transferencia se queda en lo comprado y el resto sigue en la cuenta de origen.
+      if (v > 0 && r.read<String>('k') == 'transfer' && (asset.minFraction ?? '').isNotEmpty) {
+        final (u, spent) = buyable(asset, v, price);
+        if (u > 0 && spent < v) {
+          units = u;
+          await _shrinkTransfer(r.read<String>('t'), acc.id, spent);
+        }
+      }
       await (db.update(db.txnLines)..where((l) => l.id.equals(r.read<String>('id'))))
           .write(TxnLinesCompanion(quantityMinor: Value(units), assetId: Value(asset.id), updatedAt: Value(nowMs())));
       filled++;
     }
     return filled;
+  }
+
+  /// Deja una transferencia hacia [toAccountId] en [amountMinor] (lo que de verdad se invirtió), en las dos cuentas. Solo
+  /// si las dos líneas van en la misma moneda.
+  Future<void> _shrinkTransfer(String txnId, String toAccountId, int amountMinor) async {
+    final lines = await (db.select(db.txnLines)..where((l) => l.transactionId.equals(txnId) & l.deletedAt.isNull())).get();
+    if (lines.length != 2 || lines.map((l) => l.currency).toSet().length != 1) return;
+    final now = nowMs();
+    for (final l in lines) {
+      final v = l.accountId == toAccountId ? amountMinor : -amountMinor;
+      await (db.update(db.txnLines)..where((x) => x.id.equals(l.id)))
+          .write(TxnLinesCompanion(amountMinor: Value(v), baseMinor: Value(v), updatedAt: Value(now)));
+    }
   }
 
   /// Descarga precios nuevos (si toca), completa unidades y revaloriza todas las cuentas de fondo.
@@ -734,7 +777,7 @@ class Investments {
   Future<void> _fillTradeUnits(Account acc) async {
     final rows = await db.customSelect(
       '''
-      SELECT l.id AS id, l.amount_minor AS v, l.asset_id AS a, t.date AS d FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
+      SELECT l.id AS id, l.amount_minor AS v, l.asset_id AS a, t.date AS d, t.id AS t FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
       WHERE l.account_id = ? AND l.asset_id IS NOT NULL AND l.quantity_minor IS NULL AND t.kind = 'trade'
         AND t.deleted_at IS NULL AND l.deleted_at IS NULL
       ''',
@@ -746,8 +789,19 @@ class Investments {
       final date = r.read<String>('d');
       final price = await _priceOnOrAfter(asset.id, date) ?? (asset.autoPrice ? null : (await priceAt(asset.id, date))?.$2);
       if (price == null || price <= 0) continue;
+      final v = r.read<int>('v');
+      if (v > 0 && (asset.minFraction ?? '').isNotEmpty) {
+        // Fracción mínima: se compran fracciones enteras y lo que sobra se queda en el efectivo de la cuenta.
+        final (units, spent) = buyable(asset, v, price);
+        final now = nowMs();
+        await (db.update(db.txnLines)..where((l) => l.id.equals(r.read<String>('id'))))
+            .write(TxnLinesCompanion(quantityMinor: Value(units), amountMinor: Value(spent), baseMinor: Value(spent), updatedAt: Value(now)));
+        await (db.update(db.txnLines)..where((l) => l.id.equals(deterministicId('trade-cash', r.read<String>('t')))))
+            .write(TxnLinesCompanion(amountMinor: Value(-spent), baseMinor: Value(-spent), updatedAt: Value(now)));
+        continue;
+      }
       await (db.update(db.txnLines)..where((l) => l.id.equals(r.read<String>('id')))).write(TxnLinesCompanion(
-          quantityMinor: Value((r.read<int>('v') / 100 / price * _pow10(asset.scale)).round()), updatedAt: Value(nowMs())));
+          quantityMinor: Value((v / 100 / price * _pow10(asset.scale)).round()), updatedAt: Value(nowMs())));
     }
   }
 

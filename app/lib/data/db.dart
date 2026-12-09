@@ -154,6 +154,10 @@ class Assets extends Table with SyncColumns {
   IntColumn get scale => integer().withDefault(const Constant(6))();
   BoolColumn get autoPrice => boolean().withDefault(const Constant(true))();
   IntColumn get lastFetch => integer().nullable()();
+
+  /// Fracción mínima que se puede comprar (decimal en texto: «1», «0.01», «0.0001»). Al invertir una aportación solo se
+  /// compran fracciones enteras; lo que sobra se queda como efectivo en la cuenta. null = cualquier cantidad.
+  TextColumn get minFraction => text().nullable()();
 }
 
 /// Precio de cierre (o valor liquidativo) de un activo en una fecha. Id determinista: activo + fecha.
@@ -278,6 +282,14 @@ class Schedules extends Table with SyncColumns {
 
   /// Hora del programado («HH:mm»), para el aviso del mismo día. null = sin hora (a la de los avisos de su tipo).
   TextColumn get time => text().nullable()();
+
+  /// Si la fecha cae en festivo o fin de semana, el movimiento va al siguiente día hábil (calendario de
+  /// `core/business_days.dart`). La ocurrencia sigue siendo la fecha nominal (`occurrence_date`).
+  BoolColumn get businessDay => boolean().withDefault(const Constant(false))();
+
+  /// Transferencias: días hábiles que tarda en llegar el dinero a la otra cuenta (p. ej. del banco al bróker). Informativo
+  /// (el movimiento va con la fecha de salida); null = no se sabe o el mismo día.
+  IntColumn get arrivalDays => integer().nullable()();
 }
 
 /// Cuenta remunerada: tasa, frecuencia y día de pago (SPEC §11.2). Histórico por [validFrom].
@@ -345,7 +357,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? openAppDatabase());
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -410,6 +422,14 @@ class AppDatabase extends _$AppDatabase {
           if (from < 12) {
             final cols = (await customSelect("PRAGMA table_info('interest_rules')").get()).map((r) => r.read<String>('name'));
             if (!cols.contains('pooled_account_ids')) await m.addColumn(interestRules, interestRules.pooledAccountIds);
+          }
+          if (from < 13) {
+            // Aportaciones con días hábiles (festivos) y fracción mínima de compra.
+            final sc = (await customSelect("PRAGMA table_info('schedules')").get()).map((r) => r.read<String>('name')).toSet();
+            if (!sc.contains('business_day')) await m.addColumn(schedules, schedules.businessDay);
+            if (!sc.contains('arrival_days')) await m.addColumn(schedules, schedules.arrivalDays);
+            final as = (await customSelect("PRAGMA table_info('assets')").get()).map((r) => r.read<String>('name')).toSet();
+            if (!as.contains('min_fraction')) await m.addColumn(assets, assets.minFraction);
           }
         },
       );

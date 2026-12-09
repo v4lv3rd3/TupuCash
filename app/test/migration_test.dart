@@ -83,4 +83,28 @@ void main() {
     await db.close();
     await dir.delete(recursive: true);
   });
+
+  test('v12 → v13: programados en día hábil, días hasta que llega el dinero y fracción mínima de compra', () async {
+    final dir = await Directory.systemTemp.createTemp('tupucash_mig');
+    final file = File('${dir.path}/db.sqlite');
+    var db = AppDatabase(NativeDatabase(file));
+    final repo = Repository(db);
+    final jar = await repo.ensureDefaultJar('es');
+    final acc = (await db.select(db.accounts).get()).first.id;
+    await repo.createSchedule(jarId: jar, kind: 'transfer', accountId: acc, toAccountId: acc, amountMinor: 100, startDate: '2026-12-28');
+    await db.customStatement('ALTER TABLE schedules DROP COLUMN business_day');
+    await db.customStatement('ALTER TABLE schedules DROP COLUMN arrival_days');
+    await db.customStatement('ALTER TABLE assets DROP COLUMN min_fraction');
+    await db.customStatement('PRAGMA user_version = 12');
+    await db.close();
+
+    db = AppDatabase(NativeDatabase(file));
+    final sc = (await db.select(db.schedules).get()).single;
+    expect(sc.businessDay, isFalse);
+    expect(sc.arrivalDays, isNull);
+    final cols = (await db.customSelect("PRAGMA table_info('assets')").get()).map((r) => r.read<String>('name'));
+    expect(cols, contains('min_fraction'));
+    await db.close();
+    await dir.delete(recursive: true);
+  });
 }

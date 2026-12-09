@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 
+import '../core/business_days.dart';
 import '../core/ids.dart';
 import 'db.dart';
 
@@ -102,9 +103,28 @@ class Recurring {
 
   // ───────────────────────── Programados ─────────────────────────
 
+  /// Calendario de días hábiles según los ajustes (festivos nacionales y de Madrid, y lo puesto a mano).
+  Future<BusinessCalendar> calendar() async =>
+      BusinessCalendar.fromPrefs({for (final p in await db.select(db.prefs).get()) p.key: p.value});
+
   Future<void> materializeSchedules({required String today, required String horizon}) async {
     final list = await (db.select(db.schedules)..where((x) => x.deletedAt.isNull())).get();
     final now = nowMs();
+    final cal = list.any((x) => x.businessDay) ? await calendar() : null;
+    // Los que van en día hábil: lo aún no pagado se recoloca (por si cambiaron los festivos).
+    if (cal != null) {
+      for (final sc in list.where((x) => x.businessDay)) {
+        final planned = await (db.select(db.txns)
+              ..where((t) => t.scheduleId.equals(sc.id) & t.status.equals('planned') & t.deletedAt.isNull() & t.occurrenceDate.isNotNull()))
+            .get();
+        for (final t in planned) {
+          final want = cal.adjust(t.occurrenceDate!);
+          if (want != t.date) {
+            await (db.update(db.txns)..where((x) => x.id.equals(t.id))).write(TxnsCompanion(date: Value(want), updatedAt: Value(now)));
+          }
+        }
+      }
+    }
     for (final sc in list) {
       final dates = occurrences(
         start: sc.startDate, freq: sc.freq, interval: sc.interval,
@@ -114,10 +134,12 @@ class Recurring {
       await db.transaction(() async {
         for (final d in dates) {
           final txnId = deterministicId('schedule:${sc.id}', d);
-          final paid = sc.autoPost && d.compareTo(today) <= 0;
+          // La ocurrencia es la fecha nominal; el movimiento, en el día hábil que toque si el programado lo pide.
+          final date = sc.businessDay && cal != null ? cal.adjust(d) : d;
+          final paid = sc.autoPost && date.compareTo(today) <= 0;
           await db.into(db.txns).insert(
                 TxnsCompanion.insert(
-                  id: txnId, createdAt: now, updatedAt: now, jarId: sc.jarId, date: d, kind: sc.kind,
+                  id: txnId, createdAt: now, updatedAt: now, jarId: sc.jarId, date: date, kind: sc.kind,
                   note: Value(sc.note), status: Value(paid ? 'paid' : 'planned'),
                   scheduleId: Value(sc.id), occurrenceDate: Value(d),
                 ),

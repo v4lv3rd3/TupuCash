@@ -8,7 +8,7 @@ import 'net.dart';
 import 'repository.dart';
 
 /// Versión de esta compilación (la misma que `pubspec.yaml`; un test comprueba que coinciden).
-const appVersion = '0.9.12';
+const appVersion = '0.9.13';
 
 /// Repositorio público donde se publican las versiones (GitHub Releases con las APK).
 const updateRepo = 'v4lv3rd3/TupuCash';

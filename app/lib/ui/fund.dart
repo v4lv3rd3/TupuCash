@@ -1,14 +1,18 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/business_days.dart';
 import '../core/ids.dart';
 import '../core/money.dart';
 import '../data/db.dart';
 import '../data/investments.dart';
 import '../data/price_source.dart';
+import '../data/repository.dart' show Repository;
 import '../l10n/strings.dart';
 import '../state/providers.dart';
 import 'balance.dart';
+import 'holidays_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -157,12 +161,43 @@ class _FundPanelState extends ConsumerState<FundPanel> {
                   label: Text(s.setPriceShort, style: T.tx(13, FontWeight.w700)),
                 ),
               ]),
+              // Fracción mínima de compra (acciones enteras, 0,01…): lo que no llega se queda en la cuenta de origen.
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(Icons.straighten_rounded, color: T.textDim),
+                title: Text(s.minFraction, style: T.tx(14, FontWeight.w600, T.text)),
+                subtitle: Text(minFractionLabel(context, i.asset), style: T.tx(12, FontWeight.w500, T.textDim)),
+                onTap: () async {
+                  await askMinFraction(context, ref, i.asset);
+                  if (mounted) setState(() {});
+                },
+              ),
             ]),
           ),
         ]);
       },
     );
   }
+}
+
+/// Pide la fracción mínima de compra de [asset] («1», «0,01»…; vacío = cualquier cantidad).
+Future<void> askMinFraction(BuildContext context, WidgetRef ref, Asset asset) async {
+  final s = context.s;
+  final locale = Localizations.localeOf(context).languageCode;
+  final cur = asset.minFraction;
+  final v = await askText(context, title: s.minFraction, hint: s.minFractionHint,
+      initial: cur == null ? '' : (locale == 'en' ? cur : cur.replaceAll('.', ',')));
+  if (v == null) return;
+  await ref.read(investmentsProvider).setMinFraction(asset.id, v);
+}
+
+/// «Cualquier cantidad» o «De 0,01 en 0,01».
+String minFractionLabel(BuildContext context, Asset asset) {
+  final s = context.s;
+  final f = asset.minFraction;
+  if (f == null || f.isEmpty) return s.minFractionAny;
+  return s.minFractionValue(Localizations.localeOf(context).languageCode == 'en' ? f : f.replaceAll('.', ','));
 }
 
 /// Aportaciones programadas a una cuenta de inversión, cripto o activo (siga o no un fondo por participaciones).
@@ -189,12 +224,18 @@ class ContributionsPanel extends ConsumerWidget {
     final schedules = all.where((x) => x.toAccountId == account.id).toList();
     final accounts = ref.watch(accountsProvider).value ?? const [];
     String accName(String id) => accounts.where((b) => b.account.id == id).firstOrNull?.account.name ?? '';
+    // A través del bróker: el envío que le lleva el dinero a la cuenta intermedia (mismo importe y frecuencia).
+    // (Las dos partes se crean con la misma nota: así no se confunde con otra transferencia del mismo importe.)
+    Schedule? feederOf(Schedule sc) => all
+        .where((f) => f.id != sc.id && f.toAccountId == sc.accountId && f.amountMinor == sc.amountMinor && f.freq == sc.freq && f.note == sc.note)
+        .firstOrNull;
     String subtitle(Schedule sc) {
-      // A través del bróker: también de dónde le llega el dinero a la cuenta intermedia.
-      final feeder = all.where((f) => f.toAccountId == sc.accountId && f.amountMinor == sc.amountMinor && f.freq == sc.freq).firstOrNull;
+      final feeder = feederOf(sc);
       String from(Schedule x) =>
           x.freq == 'month' ? s.fromAccountOnDay(accName(x.accountId), parseDateKey(x.startDate).day) : s.fromAccount(accName(x.accountId));
-      return feeder == null ? from(sc) : '${from(feeder)} → ${from(sc)}';
+      final arrives = (feeder?.arrivalDays ?? 0) > 0 ? ' (${s.arrivesIn(feeder!.arrivalDays!)})' : '';
+      final biz = sc.businessDay ? ' · ${s.onBusinessDays}' : '';
+      return feeder == null ? '${from(sc)}$biz' : '${from(feeder)}$arrives → ${from(sc)}$biz';
     }
 
     return Panel(
@@ -210,6 +251,9 @@ class ContributionsPanel extends ConsumerWidget {
             title: Text('${Money.format(sc.amountMinor, cur, locale: locale)} · ${s.freqLabel(sc.freq, sc.interval)}',
                 style: T.tx(14, FontWeight.w700, T.text)),
             subtitle: Text(subtitle(sc), style: T.tx(12, FontWeight.w500, T.textDim)),
+            trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
+            // Cambiarla (importe, días, cuentas, festivos) o borrarla.
+            onTap: () => Navigator.of(context).push(appPageRoute<void>(builder: (_) => ContributionPage(fund: account, buy: sc, feeder: feederOf(sc)))),
           ),
         if (schedules.isEmpty)
           Padding(
@@ -293,10 +337,13 @@ class _PortfolioPanelState extends ConsumerState<PortfolioPanel> {
     final s = context.s;
     final r = await showOptionsSheet<String>(context, title: x.asset.name, options: [
       (label: s.allocationOf(x.position.allocationPct), sub: s.allocationHint, trailing: null, value: 'alloc', selected: false),
+      (label: s.minFraction, sub: minFractionLabel(context, x.asset), trailing: null, value: 'frac', selected: false),
       (label: s.removePosition, sub: s.removePositionHint, trailing: null, value: 'remove', selected: false),
-    ], icons: const {'alloc': Icons.pie_chart_rounded, 'remove': Icons.remove_circle_outline_rounded}, danger: const {'remove'});
+    ], icons: const {'alloc': Icons.pie_chart_rounded, 'frac': Icons.straighten_rounded, 'remove': Icons.remove_circle_outline_rounded}, danger: const {'remove'});
     if (!mounted) return;
-    if (r == 'alloc') {
+    if (r == 'frac') {
+      await askMinFraction(context, ref, x.asset);
+    } else if (r == 'alloc') {
       final v = await askText(context, title: s.allocationTitle(x.asset.name), initial: '${x.position.allocationPct}', hint: '%');
       final pct = v == null ? null : int.tryParse(v.trim().replaceAll('%', ''));
       if (pct != null) await ref.read(investmentsProvider).setAllocation(x.position.id, pct);
@@ -602,37 +649,65 @@ class _FundSetupPageState extends ConsumerState<FundSetupPage> {
   }
 }
 
-/// Programar una aportación mensual a un fondo, de dos maneras:
+/// Programar (o cambiar) una aportación mensual a un fondo, de dos maneras:
 /// - **A través de otra cuenta**: origen → cuenta intermedia (día de envío) y cuenta intermedia → fondo (día de compra).
-///   Es lo que pasa con MyInvestor: el banco envía el 28 y el bróker compra el 6.
+///   Es lo que pasa con MyInvestor: el banco envía el 28, llega al bróker en 2 días hábiles y se compra el 6 (o el
+///   siguiente día hábil, con los festivos).
 /// - **Directa**: origen → fondo el día de envío; el fondo la invierte N días después (mientras, «pendiente de invertir»).
+///
+/// Con [buy] se edita una que ya existe ([feeder]: el envío a la cuenta intermedia, si va a través de otra cuenta).
 class ContributionPage extends ConsumerStatefulWidget {
   final Account fund;
-  const ContributionPage({super.key, required this.fund});
+  final Schedule? buy;
+  final Schedule? feeder;
+  const ContributionPage({super.key, required this.fund, this.buy, this.feeder});
 
   @override
   ConsumerState<ContributionPage> createState() => _ContributionPageState();
 }
 
 class _ContributionPageState extends ConsumerState<ContributionPage> {
-  bool viaOther = true;
+  late bool viaOther = widget.buy == null || widget.feeder != null;
   String? fromId;
   String? midId;
   final amount = TextEditingController();
   final sendDay = TextEditingController(text: '28');
   final buyDay = TextEditingController(text: '6');
+  final arrival = TextEditingController(text: '2');
   final delay = TextEditingController();
+  bool businessDay = true;
   bool saving = false;
+  BusinessCalendar cal = const BusinessCalendar();
+
+  bool get editing => widget.buy != null;
 
   @override
   void initState() {
     super.initState();
     delay.text = '${widget.fund.investDelayDays}';
+    final b = widget.buy, f = widget.feeder;
+    if (b != null) {
+      amount.text = (b.amountMinor / 100).toString().replaceAll('.', ',').replaceAll(RegExp(r',0$'), '');
+      businessDay = b.businessDay;
+      if (f != null) {
+        fromId = f.accountId;
+        midId = b.accountId;
+        sendDay.text = '${parseDateKey(f.startDate).day}';
+        buyDay.text = '${parseDateKey(b.startDate).day}';
+        arrival.text = '${f.arrivalDays ?? 0}';
+      } else {
+        fromId = b.accountId;
+        sendDay.text = '${parseDateKey(b.startDate).day}';
+      }
+    }
+    ref.read(repositoryProvider).recurring.calendar().then((c) {
+      if (mounted) setState(() => cal = c);
+    }).catchError((Object _) {});
   }
 
   @override
   void dispose() {
-    for (final c in [amount, sendDay, buyDay, delay]) {
+    for (final c in [amount, sendDay, buyDay, arrival, delay]) {
       c.dispose();
     }
     super.dispose();
@@ -650,6 +725,24 @@ class _ContributionPageState extends ConsumerState<ContributionPage> {
     return thisMonth.isBefore(f) ? DateTime(f.year, f.month + 1, day) : thisMonth;
   }
 
+  DateTime _adj(DateTime d) => businessDay ? cal.nextBusinessDay(d) : d;
+
+  /// Las próximas [n] aportaciones: (sale, llega, se compra).
+  List<(DateTime, DateTime, DateTime)> _preview(int send, int? buy, int n) {
+    final out = <(DateTime, DateTime, DateTime)>[];
+    var nominal = _next(send, DateTime.now());
+    final days = int.tryParse(arrival.text.trim()) ?? 0;
+    final wait = int.tryParse(delay.text.trim()) ?? 0;
+    for (var i = 0; i < n; i++) {
+      final out1 = _adj(nominal);
+      final arrives = viaOther ? (days > 0 ? cal.addBusinessDays(out1, days) : out1) : out1;
+      final bought = viaOther ? _adj(_next(buy!, addDays(arrives, 0))) : addDays(out1, wait);
+      out.add((out1, arrives, bought));
+      nominal = DateTime(nominal.year, nominal.month + 1, nominal.day);
+    }
+    return out;
+  }
+
   Future<void> _save() async {
     final s = context.s;
     final repo = ref.read(repositoryProvider);
@@ -658,24 +751,69 @@ class _ContributionPageState extends ConsumerState<ContributionPage> {
     if (minor == null || minor <= 0 || send == null || fromId == null) return;
     final cents = (minor * 100).round();
     final firstSend = _next(send, DateTime.now());
+    final days = int.tryParse(arrival.text.trim());
     setState(() => saving = true);
+    // Cambiar de manera (directa ↔ a través de otra cuenta): se quita la de antes y se crea la nueva.
+    if (editing && viaOther != (widget.feeder != null)) {
+      await _delete(repo);
+    }
+    final note = s.contributionTo(widget.fund.name);
     if (viaOther) {
       final buy = _day(buyDay);
       if (buy == null || midId == null) return setState(() => saving = false);
-      final firstBuy = _next(buy, firstSend.add(const Duration(days: 1)));
-      await repo.createSchedule(
-          jarId: widget.fund.jarId, kind: 'transfer', accountId: fromId!, toAccountId: midId, amountMinor: cents,
-          note: s.contributionTo(widget.fund.name), startDate: dateKey(firstSend));
-      await repo.createSchedule(
-          jarId: widget.fund.jarId, kind: 'transfer', accountId: midId!, toAccountId: widget.fund.id, amountMinor: cents,
-          note: s.contributionTo(widget.fund.name), startDate: dateKey(firstBuy));
+      final arrives = days != null && days > 0 ? cal.addBusinessDays(_adj(firstSend), days) : firstSend;
+      final firstBuy = _next(buy, arrives.add(const Duration(days: 1)));
+      final b = widget.buy, f = widget.feeder;
+      if (editing && f != null && b != null) {
+        await repo.updateSchedule(f.id,
+            amountMinor: cents, accountId: fromId, toAccountId: midId, startDate: dateKey(firstSend), businessDay: businessDay,
+            arrivalDays: Value(days));
+        await repo.updateSchedule(b.id,
+            amountMinor: cents, accountId: midId, toAccountId: widget.fund.id, startDate: dateKey(firstBuy), businessDay: businessDay);
+      } else {
+        await repo.createSchedule(
+            jarId: widget.fund.jarId, kind: 'transfer', accountId: fromId!, toAccountId: midId, amountMinor: cents,
+            note: note, startDate: dateKey(firstSend), businessDay: businessDay, arrivalDays: days);
+        await repo.createSchedule(
+            jarId: widget.fund.jarId, kind: 'transfer', accountId: midId!, toAccountId: widget.fund.id, amountMinor: cents,
+            note: note, startDate: dateKey(firstBuy), businessDay: businessDay);
+      }
       await ref.read(investmentsProvider).setInvestDelay(widget.fund.id, 0);
     } else {
-      await repo.createSchedule(
-          jarId: widget.fund.jarId, kind: 'transfer', accountId: fromId!, toAccountId: widget.fund.id, amountMinor: cents,
-          note: s.contributionTo(widget.fund.name), startDate: dateKey(firstSend));
+      final b = widget.buy;
+      if (editing && widget.feeder == null && b != null) {
+        await repo.updateSchedule(b.id, amountMinor: cents, accountId: fromId, startDate: dateKey(firstSend), businessDay: businessDay);
+      } else {
+        await repo.createSchedule(
+            jarId: widget.fund.jarId, kind: 'transfer', accountId: fromId!, toAccountId: widget.fund.id, amountMinor: cents,
+            note: note, startDate: dateKey(firstSend), businessDay: businessDay);
+      }
       await ref.read(investmentsProvider).setInvestDelay(widget.fund.id, int.tryParse(delay.text.trim()) ?? 0);
     }
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _delete(Repository repo) async {
+    if (widget.feeder != null) await repo.deleteSchedule(widget.feeder!.id);
+    if (widget.buy != null) await repo.deleteSchedule(widget.buy!.id);
+  }
+
+  Future<void> _askDelete() async {
+    final s = context.s;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: T.surf2,
+        title: Text(s.deleteContributionQ, style: T.tx(18, FontWeight.w800, T.text)),
+        content: Text(s.deleteContributionBody, style: T.tx(14, FontWeight.w500, T.textDim)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.delete)),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _delete(ref.read(repositoryProvider));
     if (mounted) Navigator.pop(context);
   }
 
@@ -703,10 +841,15 @@ class _ContributionPageState extends ConsumerState<ContributionPage> {
           ),
         );
     final send = _day(sendDay), buy = _day(buyDay);
-    final ok = parseUserNumber(amount.text) != null && send != null && fromId != null && (viaOther ? buy != null && midId != null : true);
+    final ok = parseUserNumber(amount.text) != null &&
+        send != null &&
+        fromId != null &&
+        accounts.any((x) => x.id == fromId) &&
+        (viaOther ? buy != null && midId != null && accounts.any((x) => x.id == midId) : true);
+    String d(DateTime x) => s.weekdayShortDate(x);
     return Scaffold(
-      appBar: AppBar(title: Text(s.addContribution, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+      appBar: AppBar(title: Text(editing ? s.editContribution : s.addContribution, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
+      body: MaxWidth(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
         SegmentedButton<bool>(
           showSelectedIcon: false,
           segments: [ButtonSegment(value: true, label: Text(s.contribViaOther)), ButtonSegment(value: false, label: Text(s.contribDirect))],
@@ -728,22 +871,60 @@ class _ContributionPageState extends ConsumerState<ContributionPage> {
         if (viaOther) pick(s.middleAccount, midId, (v) => setState(() => midId = v), exclude: fromId),
         number(amount, s.amountEachMonth),
         number(sendDay, s.sendDay, helper: s.dayHint),
-        if (viaOther)
-          number(buyDay, s.buyDay, helper: s.dayHint)
-        else if (widget.fund.assetId != null)
+        if (viaOther) ...[
+          number(arrival, s.arrivalDays, helper: s.arrivalDaysHint),
+          number(buyDay, s.buyDay, helper: s.dayHint),
+        ] else if (widget.fund.assetId != null)
           number(delay, s.investDelay, helper: s.investDelayHint),
+        const SizedBox(height: 6),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(s.businessDayOpt, style: T.tx(14, FontWeight.w600, T.text)),
+          subtitle: Text(s.businessDayOptSub, style: T.tx(12, FontWeight.w500, T.textDim)),
+          value: businessDay,
+          onChanged: (v) => setState(() => businessDay = v),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.event_busy_rounded, color: T.textDim),
+          title: Text(s.holidays, style: T.tx(14, FontWeight.w600, T.text)),
+          subtitle: Text(s.holidaysRowSub(cal.region == 'es' ? s.regionSpain : s.regionMadrid), style: T.tx(12, FontWeight.w500, T.textDim)),
+          trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
+          onTap: () async {
+            await Navigator.of(context).push(appPageRoute<void>(builder: (_) => const HolidaysPage()));
+            final c = await ref.read(repositoryProvider).recurring.calendar();
+            if (mounted) setState(() => cal = c);
+          },
+        ),
         if (ok) ...[
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Text(
             viaOther
                 ? s.contribSummaryVia(accounts.firstWhere((x) => x.id == fromId).name, accounts.firstWhere((x) => x.id == midId).name, send, buy!)
                 : s.contribSummaryDirect(accounts.firstWhere((x) => x.id == fromId).name, send, int.tryParse(delay.text.trim()) ?? 0),
             style: T.tx(14, FontWeight.w700, a.color),
           ),
+          const SizedBox(height: 10),
+          Text(s.nextDates, style: T.tx(13, FontWeight.w700, T.textDim)),
+          for (final (out, arrives, bought) in _preview(send, buy, 3))
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(viaOther ? s.flowDates(d(out), d(arrives), d(bought)) : s.flowDatesDirect(d(out), d(bought)),
+                  style: T.tx(13, FontWeight.w500, T.text)),
+            ),
         ],
         const SizedBox(height: 24),
         SizedBox(height: 56, child: FilledButton(onPressed: ok && !saving ? _save : null, child: Text(s.save, style: T.tx(16, FontWeight.w800)))),
-      ]),
+        if (editing) ...[
+          const SizedBox(height: 12),
+          TextButton.icon(
+            onPressed: saving ? null : _askDelete,
+            style: TextButton.styleFrom(foregroundColor: T.expense),
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: Text(s.deleteContribution),
+          ),
+        ],
+      ])),
     );
   }
 }
