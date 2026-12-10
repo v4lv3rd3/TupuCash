@@ -90,6 +90,33 @@ void main() {
     expect((await debtsOf(luis, receivable: true)).single.name, 'Préstamo');
   });
 
+  test('me devuelven de más: ahora lo debo yo (resumen, devolver y condonar van al revés)', () async {
+    final miki = await debts.contactNamed(jar, 'Miki');
+    await debts.lend(jarId: jar, contactId: miki, accountId: bank.id, amountMinor: 2294, date: '2026-12-07', locale: 'es', concept: 'Khambra qahwa');
+    final r = (await debtsOf(miki, receivable: true)).single;
+    await debts.repay(debt: r, accountId: bank.id, amountMinor: 2300, date: '2026-12-08');
+    expect(await bal(r.id), -6, reason: 'me devolvió 6 céntimos de más');
+    var d = summarizeDebts(await debts.watchContacts(jar).first, await balances()).single;
+    expect((d.owedToMe, d.iOwe, d.net), (0, 6, -6), reason: '«Debes 0,06», no «Te deben −0,06»');
+    expect(Debts.owedToMe(r, -6), isFalse);
+    // Devolver ahora es devolverle yo: sale de mi cuenta y la deuda queda a cero.
+    final before = await bal(bank.id);
+    await debts.repay(debt: r, accountId: bank.id, amountMinor: 6, date: '2026-12-09');
+    expect(await bal(r.id), 0);
+    expect(await bal(bank.id), before - 6);
+    // Otra vez de más, y esta vez me lo quedo («Condonar el resto»): es un ingreso y la deuda queda a cero (no a 0,12).
+    await repo.addTransfer(jarId: jar, fromAccountId: r.id, toAccountId: bank.id, amountMinor: 6, currency: 'EUR', date: '2026-12-10');
+    expect(await bal(r.id), -6);
+    final worth = await netWorth();
+    await debts.forgive(debt: r, date: '2026-12-10', locale: 'es');
+    expect(await bal(r.id), 0);
+    expect(await netWorth(), worth + 6, reason: 'quedarme con lo que sobra es un ingreso');
+    final t = (await (db.select(db.txns)..where((t) => t.date.equals('2026-12-10') & t.kind.isIn(['income', 'expense']))).get()).single;
+    expect(t.kind, 'income');
+    d = summarizeDebts(await debts.watchContacts(jar).first, await balances()).single;
+    expect(d.settled, isTrue);
+  });
+
   test('varias deudas con la misma persona: cada una aparte y el total es la suma (y se compensan)', () async {
     final miki = await debts.contactNamed(jar, 'Miki');
     await debts.lend(jarId: jar, contactId: miki, accountId: bank.id, amountMinor: 3000, date: '2026-12-01', locale: 'es', concept: 'Restaurante');

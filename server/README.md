@@ -4,10 +4,10 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.13**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.14**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base). Desde la 0.9.12 sirve también el **cliente web** (la app
-> en el navegador del ordenador o del iPhone; de momento sin importar, exportar ni copias).
+> en el navegador del ordenador o del iPhone).
 
 ## Instalar
 
@@ -16,8 +16,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.13-linux-x64.tar.gz
-   cd tupucash-server-0.9.13-linux-x64
+   tar xzf tupucash-server-0.9.14-linux-x64.tar.gz
+   cd tupucash-server-0.9.14-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -82,10 +82,10 @@ rellena) y cada navegador es un dispositivo más (se ve, se cierra y se elimina 
 - **En iPhone**: ábrela en Safari y *Compartir → Añadir a pantalla de inicio*: se abre como una app.
 - **Se bloquea tras un rato sin usarla** (15 minutos por defecto; en *Ajustes → Seguridad*): se desbloquea con la
   contraseña o con un PIN propio de ese navegador. Cerrar sesión borra todo lo de ese navegador.
-- En pantalla ancha: menú a la izquierda, Saldo a dos columnas y atajos de teclado (**n** apuntar, **/** buscar,
+- En pantalla ancha: menú a la izquierda, Hoy y Saldo a dos columnas y atajos de teclado (**n** apuntar, **/** buscar,
   **Esc** cerrar; el importe se escribe con el teclado e **Intro** guarda).
-- Sin lo que es del móvil: widgets, avisos, huella, sincronizar con la app cerrada y fotos adjuntas. De momento
-  tampoco importar ni copias en fichero (los datos están en el servidor).
+- Copias, importar y exportar: los ficheros se descargan y se suben desde el navegador.
+- Sin lo que es del móvil: widgets, avisos, huella, sincronizar con la app cerrada y fotos adjuntas.
 
 **Hace falta un certificado de verdad**: el navegador no deja «fijar» la huella del certificado propio como la app, y
 Safari no instala como app una web con certificado propio (ni funciona sin conexión). Lo más sencillo es un proxy con

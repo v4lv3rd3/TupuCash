@@ -15,6 +15,7 @@ import 'quick_entry.dart';
 import 'theme.dart';
 import 'txn_pages.dart';
 import 'widgets.dart';
+import 'wide.dart';
 
 String _label(S s, TxnView v) => v.txn.note.isNotEmpty
     ? v.txn.note
@@ -149,6 +150,60 @@ Future<void> showTxnActions(BuildContext context, WidgetRef ref, TxnView v) asyn
   }
 }
 
+/// Detalle de un movimiento (columna derecha de Hoy en pantalla ancha): lo mismo que la fila y sus datos, con las
+/// acciones a mano.
+class TxnDetailPane extends ConsumerWidget {
+  final TxnView v;
+  const TxnDetailPane(this.v, {super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.s;
+    final edit = ref.watch(canEditJarProvider);
+    final author = authorName(ref.watch(currentJarAccessProvider), ref.watch(myUserIdProvider), v.txn.createdBy);
+    final cat = v.category == null ? null : (v.parentCategory == null ? v.category!.name : '${v.parentCategory!.name} › ${v.category!.name}');
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 120, child: Text(label, style: T.tx(13, FontWeight.w600, T.textDim))),
+            Expanded(child: Text(value, style: T.tx(14, FontWeight.w600, T.text))),
+          ]),
+        );
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
+      Panel(padding: const EdgeInsets.symmetric(vertical: 4), radius: 24, child: TxnTile(v)),
+      const SizedBox(height: 12),
+      Panel(
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          row(s.date, s.dayLabel(parseDateKey(v.txn.date), DateTime.now(), withMonth: true)),
+          if (v.account != null) row(s.account, v.toAccount == null ? v.account!.name : '${v.account!.name} → ${v.toAccount!.name}'),
+          if (cat != null) row(s.category, cat),
+          if (v.txn.note.isNotEmpty) row(s.note, v.txn.note),
+          if (v.txn.status == 'planned') row('', s.planned),
+          if (author != null) row('', s.addedBy(author)),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        if (edit && canDuplicate(v))
+          FilledButton.icon(onPressed: () => editTxn(context, v), icon: const Icon(Icons.edit_rounded, size: 18), label: Text(s.edit)),
+        if (edit && canDuplicate(v))
+          OutlinedButton.icon(onPressed: () => duplicateTxn(context, v), icon: const Icon(Icons.content_copy_rounded, size: 18), label: Text(s.duplicate)),
+        if (edit)
+          OutlinedButton.icon(
+            onPressed: () async {
+              if (await deleteTxnConfirmed(context, ref, v)) ref.read(selectedTxnProvider.notifier).set(null);
+            },
+            style: OutlinedButton.styleFrom(foregroundColor: T.expense),
+            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+            label: Text(s.delete),
+          ),
+        TextButton(onPressed: () => showTxnActions(context, ref, v), child: Text(s.moreActions)),
+      ]),
+    ]);
+  }
+}
+
 /// Fila de movimiento deslizable: → duplicar, ← borrar (con doble confirmación).
 class SwipeableTxnTile extends ConsumerWidget {
   final TxnView v;
@@ -171,6 +226,14 @@ class SwipeableTxnTile extends ConsumerWidget {
           ]),
         );
     // Solo lectura: sin deslizar para duplicar ni borrar.
+    // Hoy en pantalla ancha: tocar elige el movimiento (su detalle se ve al lado).
+    if (TxnSelectScope.active(context)) {
+      final selected = ref.watch(selectedTxnProvider) == v.txn.id;
+      return Ink(
+        color: selected ? context.accent.container.withValues(alpha: 0.5) : null,
+        child: TxnTile(v, onTap: () => ref.read(selectedTxnProvider.notifier).set(v.txn.id)),
+      );
+    }
     if (!ref.watch(canEditJarProvider)) return TxnTile(v, onTap: () => showTxnActions(context, ref, v));
     return Dismissible(
       key: ValueKey('swipe-${v.txn.id}'),

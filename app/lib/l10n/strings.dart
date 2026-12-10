@@ -353,6 +353,8 @@ class S {
   // Cliente web: bloqueo por inactividad.
   String get webLockAfter => _('Bloquear tras un rato sin usar', 'Lock after a while unused');
   String get webLockAfterSub => _('Pide la contraseña (o el PIN de este navegador) para seguir', 'Asks for the password (or this browser\'s PIN) to continue');
+  String get moreActions => _('Más acciones', 'More actions');
+  String get pickTxnToSee => _('Elige un movimiento para ver su detalle', 'Pick a transaction to see its details');
   String get pickAccountToSee => _('Elige una cuenta para ver sus movimientos', 'Pick an account to see its transactions');
   String get lockNever => _('Nunca', 'Never');
   String minutesShort(int m) => _('$m min', '$m min');
@@ -714,21 +716,21 @@ class S {
   String get restoreDataSettingsSub => _('Copias automáticas, recuperar una copia y exportar todo', 'Automatic backups, restore a backup and export everything');
   String get restoreWhat => _('¿Qué quieres recuperar?', 'What do you want to restore?');
   String get restoreAll => _('Datos y ajustes', 'Data and settings');
-  String get restoreAllSub => _('Tema, idioma, avisos, copias automáticas, plantillas de CSV… (el PIN no: lo pones de nuevo en este móvil)', 'Theme, language, reminders, automatic backups, CSV templates… (not the PIN: set it again on this phone)');
+  String get restoreAllSub => _('Tema, idioma, avisos, copias automáticas, plantillas de CSV… (el PIN no: lo pones de nuevo en este dispositivo)', 'Theme, language, reminders, automatic backups, CSV templates… (not the PIN: set it again on this device)');
   String get restoreDataOnly => _('Solo los datos', 'Data only');
-  String get restoreDataOnlySub => _('Los ajustes de este móvil se quedan como están', 'This phone’s settings stay as they are');
+  String get restoreDataOnlySub => _('Los ajustes de este dispositivo se quedan como están', 'This phone’s settings stay as they are');
   String get backupExportSub => _('Un fichero con todas tus huchas, movimientos y ajustes', 'One file with all your jars, transactions and settings');
   String get backupShare => _('Compartir copia', 'Share backup');
   String get backupShareSub => _('Enviarla a Drive, al correo…', 'Send it to Drive, email…');
   String get backupRestore => _('Recuperar una copia', 'Restore a backup');
-  String get backupRestoreSub => _('Sustituye los datos de este móvil por los de la copia', 'Replaces the data on this phone with the backup');
+  String get backupRestoreSub => _('Sustituye los datos de este dispositivo por los de la copia', 'Replaces the data on this device with the backup');
   String get backupSaved => _('Copia guardada', 'Backup saved');
   String get backupInvalid => _('Ese fichero no es una copia de TupuCash', 'That file is not a TupuCash backup');
   String get backupTooNew => _('La copia es de una versión más nueva de la app: actualiza antes de recuperarla',
       'The backup is from a newer version of the app: update before restoring it');
   String backupRestoreQ(String file) => _('¿Recuperar «$file»?', 'Restore "$file"?');
-  String get backupRestoreBody => _('Se borrará todo lo que hay ahora en este móvil y se pondrá lo de la copia. Si quieres, guarda antes una copia de lo actual.',
-      'Everything on this phone will be erased and replaced with the backup. You may want to save a backup of the current data first.');
+  String get backupRestoreBody => _('Se borrará todo lo que hay ahora en este dispositivo y se pondrá lo de la copia. Si quieres, guarda antes una copia de lo actual.',
+      'Everything on this device will be erased and replaced with the backup. You may want to save a backup of the current data first.');
   String get backupRestoreOk => _('Recuperar', 'Restore');
   String backupRestored(int jars, int txns) => _('Copia recuperada: $jars ${jars == 1 ? 'hucha' : 'huchas'}, $txns movimientos',
       'Backup restored: $jars ${jars == 1 ? 'jar' : 'jars'}, $txns transactions');
@@ -1017,9 +1019,14 @@ class S {
         'year' => _(n == 1 ? 'año' : 'años', n == 1 ? 'year' : 'years'),
         _ => _(n == 1 ? 'mes' : 'meses', n == 1 ? 'month' : 'months'),
       };
-  String freqLabel(String f, int n) => n == 1
-      ? switch (f) { 'day' => everyDay, 'week' => everyWeek, 'year' => everyYear, _ => everyMonth }
-      : every(n, unitName(f, n));
+  String freqLabel(String f, int n) => f == 'once'
+      ? onceOnly
+      : n == 1
+          ? switch (f) { 'day' => everyDay, 'week' => everyWeek, 'year' => everyYear, _ => everyMonth }
+          : every(n, unitName(f, n));
+  String get onceOnly => _('Una sola vez', 'Just once');
+  String get onceOnlySub => _('Planificado: te avisa a su hora y espera a que lo confirmes (por si cambia el importe)',
+      'Planned: reminds you at its time and waits for you to confirm it (in case the amount changes)');
   String get autoPost => _('Apuntar automáticamente', 'Record automatically');
   String get autoPostHint => _('Si no, queda pendiente en Hoy hasta que lo confirmes.', 'Otherwise it waits in Today until you confirm it.');
   String get until => _('Hasta', 'Until');

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:path/path.dart' as p;
 import 'package:sqlite3/common.dart';
 
 import '../platform/native_sqlite.dart';
@@ -148,7 +147,7 @@ class MoneyProBackup {
     return out;
   }
 
-  static Future<MoneyProBackup> parse(Uint8List bytes, {required Directory tempDir}) async {
+  static Future<MoneyProBackup> parse(Uint8List bytes, {Directory? tempDir}) async {
     final entries = unpack(bytes);
     final dbEntry = entries.entries.where((e) => e.key.endsWith('/database.sql')).firstOrNull;
     if (dbEntry == null) throw const FormatException('La copia no contiene base de datos');
@@ -160,18 +159,13 @@ class MoneyProBackup {
             'Money Pro';
     final attachments = entries.keys.where((k) => k.contains('/ObjectsData/') && k.contains('/images/')).length;
 
-    final file = File(p.join(tempDir.path, 'moneypro-${DateTime.now().microsecondsSinceEpoch}.sqlite'));
-    await file.writeAsBytes(dbEntry.value, flush: true);
-    final db = openSqliteFile(file.path, readOnly: true);
+    final (db, done) = await openSqliteBytes(dbEntry.value, tempPath: tempDir?.path);
     try {
       // Un fichero ajeno: que su esquema (vistas, disparadores) no pueda ejecutar funciones al leerlo.
       db.execute('PRAGMA trusted_schema = OFF');
       return _read(db, profile, attachments);
     } finally {
-      db.close();
-      try {
-        await file.delete();
-      } catch (_) {}
+      await done();
     }
   }
 

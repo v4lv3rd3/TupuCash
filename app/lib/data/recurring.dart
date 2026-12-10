@@ -17,6 +17,11 @@ List<String> occurrences({
 }) {
   final s = parseDateKey(start);
   final out = <String>[];
+  // «Una sola vez» (una cita: el peluquero a las 10:30): solo la fecha de inicio.
+  if (freq == 'once') {
+    final inRange = start.compareTo(until) <= 0 && (end == null || start.compareTo(end) <= 0);
+    return inRange && (afterExclusive == null || start.compareTo(afterExclusive) > 0) ? [start] : const [];
+  }
   // Un intervalo 0 o negativo (dato raro, p. ej. importado) repetiría la misma fecha: se toma como 1.
   if (interval < 1) interval = 1;
   // Empezar cerca de [afterExclusive] (un diario de hace muchos años no debe agotar el límite de vueltas).

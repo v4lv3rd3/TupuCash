@@ -1,11 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../core/ids.dart';
 import '../data/repository.dart';
@@ -13,6 +14,8 @@ import '../data/auto_backup.dart';
 import '../data/backup.dart';
 import '../data/exporters.dart';
 import '../l10n/strings.dart';
+import '../platform/backup_bytes.dart';
+import '../platform/deliver_file.dart';
 import 'pick_file.dart';
 import '../state/providers.dart';
 import 'theme.dart';
@@ -33,16 +36,16 @@ Future<AutoBackup> autoBackupFor(Repository repo) async => AutoBackup(
 /// Hace una copia (.tupucash: todos los datos y los ajustes) y abre «Compartir» para guardarla o enviarla.
 Future<void> shareFullBackup(WidgetRef ref) async {
   final repo = ref.read(repositoryProvider);
-  final f = await Backup(repo.db).exportTo(await getTemporaryDirectory());
+  final bytes = await backupBytes(repo.db);
   await repo.setPref('lastBackup', dateKey(DateTime.now()));
-  await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/octet-stream')], subject: f.uri.pathSegments.last));
+  await deliverFile(Backup.fileName(DateTime.now()), bytes, mime: 'application/octet-stream');
 }
 
 /// Copia de seguridad: guardar en el móvil, compartir y recuperar.
 class BackupPage extends ConsumerStatefulWidget {
-  /// Para tests: elegir el fichero a recuperar sin el selector del sistema.
-  final Future<String?> Function()? pickPath;
-  const BackupPage({super.key, this.pickPath});
+  /// Para tests: elegir el fichero a recuperar sin el selector del sistema (sus bytes).
+  final Future<Uint8List?> Function()? pickBytes;
+  const BackupPage({super.key, this.pickBytes});
 
   @override
   ConsumerState<BackupPage> createState() => _BackupPageState();
@@ -60,13 +63,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     });
   }
 
-  Future<File> _make() async {
+  Future<Uint8List> _make() async {
     final repo = ref.read(repositoryProvider);
-    final f = await Backup(repo.db).exportTo(await getTemporaryDirectory());
+    final bytes = await backupBytes(repo.db);
     final today = dateKey(DateTime.now());
     await repo.setPref('lastBackup', today);
     if (mounted) setState(() => last = today);
-    return f;
+    return bytes;
   }
 
   Future<void> _run(Future<void> Function() job) async {
@@ -82,41 +85,40 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _save() => _run(() async {
         final s = context.s;
         final messenger = ScaffoldMessenger.of(context);
-        final f = await _make();
-        final uri = await FilePicker.saveFile(fileName: f.uri.pathSegments.last, bytes: await f.readAsBytes(), dialogTitle: s.backupExport);
+        final bytes = await _make();
+        final name = Backup.fileName(DateTime.now());
+        // En el navegador se descarga; en el móvil se elige dónde guardarla.
+        if (kIsWeb) return deliverFile(name, bytes, mime: 'application/octet-stream');
+        final uri = await FilePicker.saveFile(fileName: name, bytes: bytes, dialogTitle: s.backupExport);
         if (uri != null) messenger.showSnackBar(notice(s.backupSaved, kind: NoticeKind.success));
       });
 
   Future<void> _share() => _run(() async {
-        final f = await _make();
-        await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/octet-stream')], subject: f.uri.pathSegments.last));
+        final bytes = await _make();
+        await deliverFile(Backup.fileName(DateTime.now()), bytes, mime: 'application/octet-stream');
       });
 
-  Future<String?> _defaultPick() async {
-    // Se copia a un fichero propio: el del selector puede no tener ruta o desaparecer.
-    final bytes = (await pickFileBytes(context))?.$2;
-    if (bytes == null) return null;
-    final tmp = File('${(await getTemporaryDirectory()).path}/elegida.${Backup.extension}');
-    await tmp.writeAsBytes(bytes);
-    return tmp.path;
-  }
+  Future<Uint8List?> _defaultPick() async => (await pickFileBytes(context))?.$2;
 
   Future<void> _restore() => _run(() async {
-        final path = await (widget.pickPath ?? _defaultPick)();
-        if (path == null || !mounted) return;
-        await _restorePath(path);
+        final bytes = await (widget.pickBytes ?? _defaultPick)();
+        if (bytes == null || !mounted) return;
+        await _restoreBytes(bytes, 'TupuCash.${Backup.extension}');
       });
 
-  Future<void> _restorePath(String path) async {
+  Future<void> _restorePath(String path) async => _restoreBytes(await File(path).readAsBytes(), path.split('/').last);
+
+  Future<void> _restoreBytes(Uint8List bytes, String name) async {
         final s = context.s;
         final messenger = ScaffoldMessenger.of(context);
         final repo = ref.read(repositoryProvider);
         try {
-          Backup.inspect(path, currentSchema: repo.db.schemaVersion);
+          await inspectBackupBytes(bytes, currentSchema: repo.db.schemaVersion);
         } on BackupException catch (e) {
           messenger.showSnackBar(notice(e.kind == 'tooNew' ? s.backupTooNew : s.backupInvalid, kind: NoticeKind.error));
           return;
         }
+        if (!mounted) return;
         // Datos y ajustes (lo normal al pasar a otro móvil) o solo los datos.
         final what = await showOptionsSheet<bool>(context, title: s.restoreWhat, options: [
           (label: s.restoreAll, sub: s.restoreAllSub, trailing: null, value: true, selected: true),
@@ -124,13 +126,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         ]);
         if (what == null || !mounted) return;
         final ok = await confirmTwice(context,
-            title: s.backupRestoreQ(path.split('/').last),
+            title: s.backupRestoreQ(name),
             body: s.backupRestoreBody,
             confirm: s.backupRestoreOk,
             body2: s.cantUndo,
             confirm2: s.backupRestoreOk);
         if (!ok) return;
-        final info = await Backup(repo.db).restore(path, await getTemporaryDirectory(), settings: what);
+        final info = await restoreBackupBytes(repo.db, bytes, settings: what);
         if (what) {
           // Con sus ajustes: tema, idioma, hucha en uso… se aplican ya.
           await ref.read(settingsProvider.notifier).reloadFromPrefs();
@@ -165,7 +167,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(children: [
             tile(Icons.save_alt_rounded, s.backupExport, s.backupExportSub, _save),
-            tile(Icons.share_rounded, s.backupShare, s.backupShareSub, _share),
+            // En el navegador «Guardar» ya la descarga.
+            if (!kIsWeb) tile(Icons.share_rounded, s.backupShare, s.backupShareSub, _share),
           ]),
         ),
         const SizedBox(height: 12),
@@ -173,15 +176,18 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: tile(Icons.settings_backup_restore_rounded, s.backupRestore, s.backupRestoreSub, _restore),
         ),
-        SectionLabel(s.autoBackup),
-        _AutoBackupPanel(onRestore: (path) => _run(() => _restorePath(path))),
+        // Copias automáticas: ficheros del móvil (en el navegador los datos ya están en el servidor).
+        if (!kIsWeb) ...[
+          SectionLabel(s.autoBackup),
+          _AutoBackupPanel(onRestore: (path) => _run(() => _restorePath(path))),
+        ],
         const SizedBox(height: 12),
         Panel(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: tile(Icons.archive_rounded, s.exportAll, s.exportAllSub, () => _run(() async {
                 final repo = ref.read(repositoryProvider);
-                final f = await exportAll(repo.db, await getTemporaryDirectory(), attachmentsBase: await getApplicationDocumentsDirectory());
-                await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/zip')], subject: f.uri.pathSegments.last));
+                final (name, zip) = await exportAllBytes(repo.db, attachmentsBase: kIsWeb ? null : await getApplicationDocumentsDirectory());
+                await deliverFile(name, zip, mime: 'application/zip');
               })),
         ),
         if (busy) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),

@@ -18,6 +18,7 @@ import 'theme.dart';
 import 'update_ui.dart';
 import 'txn_actions.dart';
 import 'widgets.dart';
+import 'wide.dart';
 import 'guide.dart';
 
 /// Suma de un día para la cabecera: ingresos − gastos (sin transferencias, ajustes ni saldos iniciales).
@@ -67,7 +68,7 @@ class TodayPage extends ConsumerWidget {
             ),
         ]);
 
-    return SafeArea(
+    final listView = SafeArea(
       bottom: false,
       child: SyncRefresh(child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 12, 16, 104), children: [
         Row(children: [
@@ -137,6 +138,16 @@ class TodayPage extends ConsumerWidget {
         dayBlock(s.today_, todays.where((v) => v.txn.status != 'planned').toList(), empty: s.nothingToday),
         if (tomorrows.isNotEmpty) dayBlock(s.tomorrow, tomorrows),
       ])),
+    );
+    if (!isWideLayout(context)) return listView;
+    // Pantalla ancha: la lista a la izquierda y el detalle del movimiento elegido a la derecha.
+    final selected = ref.watch(selectedTxnProvider);
+    final open = list.where((v) => v.txn.id == selected).firstOrNull;
+    return TwoPane(
+      list: TxnSelectScope(child: listView),
+      detail: open == null ? null : TxnDetailPane(open, key: ValueKey(open.txn.id)),
+      emptyIcon: Icons.receipt_long_outlined,
+      emptyText: s.pickTxnToSee,
     );
   }
 }

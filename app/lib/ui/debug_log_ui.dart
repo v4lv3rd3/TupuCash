@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +19,7 @@ import '../state/providers.dart';
 import '../state/sync_provider.dart';
 import 'theme.dart';
 import 'kit.dart';
+import '../platform/deliver_file.dart';
 import '../platform/info.dart';
 
 /// Cabecera del registro: versión, sistema y estado de la sincronización (sin la dirección ni el usuario).
@@ -128,6 +132,11 @@ Future<void> showDebugLogSheet(BuildContext context, WidgetRef ref) {
             Text(s.debugLogSub, style: T.tx(12, FontWeight.w500, T.textDim)),
             const SizedBox(height: 14),
             option(ctx, Icons.save_alt_rounded, s.debugLogSave, s.debugLogSaveSub, () async {
+              // En el navegador, se descarga.
+              if (kIsWeb) {
+                final (name, text) = await DebugLog.exportText(debugLogHeader(ref));
+                return deliverFile(name, Uint8List.fromList(utf8.encode(text)), mime: 'text/plain');
+              }
               final f = await buildDebugLogFile(ref);
               final uri = await FilePicker.saveFile(
                 fileName: f.uri.pathSegments.last,
@@ -136,7 +145,7 @@ Future<void> showDebugLogSheet(BuildContext context, WidgetRef ref) {
               );
               if (uri != null) messenger.showSnackBar(notice(s.debugLogSaved, kind: NoticeKind.success));
             }),
-            option(ctx, Icons.ios_share_rounded, s.debugLogShare, s.debugLogShareSub, () async {
+            if (!kIsWeb) option(ctx, Icons.ios_share_rounded, s.debugLogShare, s.debugLogShareSub, () async {
               final f = await buildDebugLogFile(ref);
               await SharePlus.instance.share(
                 ShareParams(

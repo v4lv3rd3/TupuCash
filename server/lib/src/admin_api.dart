@@ -200,7 +200,7 @@ class AdminApi {
           'referrer-policy': 'no-referrer',
           'x-frame-options': 'DENY',
           'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
-              "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'",
+              "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'",
           if (q.url.path.startsWith('admin/api/')) 'cache-control': 'no-store',
           if (q.requestedUri.scheme == 'https') 'strict-transport-security': 'max-age=31536000',
         });

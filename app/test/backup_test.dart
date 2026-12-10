@@ -135,4 +135,40 @@ void main() {
     expect(triggers, isEmpty);
     await b.close();
   });
+
+  test('copia fila a fila (la del navegador): todo pasa a una base vacía y se recupera igual, sin tocar los ajustes', () async {
+    final a = AppDatabase(NativeDatabase.memory());
+    final ra = Repository(a);
+    final jar = await ra.ensureDefaultJar('es');
+    await ra.renameJar(jar, 'Casa');
+    final bank = await (a.select(a.accounts)..where((x) => x.name.equals('Banco'))).getSingle();
+    final cat = await (a.select(a.categories)..where((c) => c.name.equals('Comida') & c.parentId.isNull())).getSingle();
+    for (var i = 0; i < 250; i++) {
+      await ra.addIncomeExpense(jarId: jar, kind: 'expense', accountId: bank.id, currency: 'EUR', split: [(cat.id, 100 + i)], date: '2026-12-01');
+    }
+    await ra.setPref('theme', 'light');
+    // La copia: una base vacía con el esquema actual.
+    final copy = AppDatabase(NativeDatabase.memory());
+    await copy.customSelect('SELECT 1').get();
+    await Backup(a).copyInto(copy);
+    Future<int> n(AppDatabase d, String t) async => (await d.customSelect('SELECT COUNT(*) AS n FROM "$t"').getSingle()).read<int>('n');
+    for (final t in ['jars', 'accounts', 'categories', 'transactions', 'transaction_lines', 'prefs']) {
+      expect(await n(copy, t), await n(a, t), reason: t);
+    }
+    // Se recupera en otro dispositivo con sus propios datos: quedan los de la copia; sus ajustes, solo si se pide.
+    final b = AppDatabase(NativeDatabase.memory());
+    final rb = Repository(b);
+    await rb.ensureDefaultJar('es');
+    await rb.setPref('theme', 'dark');
+    await Backup(b).copyFrom(copy);
+    expect((await b.select(b.jars).get()).map((j) => j.name), ['Casa']);
+    expect(await n(b, 'transactions'), await n(a, 'transactions'));
+    expect(await bankBalance(rb, jar), await bankBalance(ra, jar));
+    expect((await rb.readPrefs())['theme'], 'dark');
+    await Backup(b).copyFrom(copy, settings: true);
+    expect((await rb.readPrefs())['theme'], 'light');
+    for (final d in [a, copy, b]) {
+      await d.close();
+    }
+  });
 }

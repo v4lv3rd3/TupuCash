@@ -121,7 +121,8 @@ Future<void> main() async {
   await _safe('avisos', () => Notifications.init(repo));
   // Papelera: lo que lleva más de 30 días se borra para siempre.
   try {
-    final base = await getApplicationDocumentsDirectory();
+    // (En el navegador no hay fotos adjuntas: solo los movimientos.)
+    final base = kIsWeb ? null : await getApplicationDocumentsDirectory();
     for (final j in jars) {
       await repo.purgeOldTrash(j.id, attachmentsBase: base);
     }

@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../core/money.dart';
 import '../import/money_pro.dart';
@@ -42,7 +41,7 @@ class _RepairMoneyProPageState extends ConsumerState<RepairMoneyProPage> {
       error = null;
     });
     try {
-      final b = await MoneyProBackup.parse(bytes is Uint8List ? bytes : Uint8List.fromList(bytes), tempDir: widget.tempDir ?? await getTemporaryDirectory());
+      final b = await MoneyProBackup.parse(bytes is Uint8List ? bytes : Uint8List.fromList(bytes), tempDir: widget.tempDir);
       final jar = ref.read(currentJarIdProvider);
       final p = await MoneyProRepairer(ref.read(repositoryProvider)).plan(jar, b);
       if (mounted) setState(() => plan = p);

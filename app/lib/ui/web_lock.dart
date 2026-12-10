@@ -50,7 +50,6 @@ class WebLockGate extends ConsumerStatefulWidget {
 
 class _WebLockGateState extends ConsumerState<WebLockGate> with WidgetsBindingObserver {
   bool locked = false;
-  bool usePassword = false;
   DateTime last = DateTime.now();
   DateTime _saved = DateTime(2000);
   Timer? _timer;
@@ -106,10 +105,7 @@ class _WebLockGateState extends ConsumerState<WebLockGate> with WidgetsBindingOb
     final idle = DateTime.now().difference(last);
     if (idle >= Duration(minutes: m)) {
       DebugLog.add('bloqueo', 'web: se bloquea (${idle.inMinutes} min sin usar)');
-      setState(() {
-        locked = true;
-        usePassword = false;
-      });
+      setState(() => locked = true);
     }
   }
 
@@ -123,12 +119,6 @@ class _WebLockGateState extends ConsumerState<WebLockGate> with WidgetsBindingOb
   @override
   Widget build(BuildContext context) {
     appLocked.value = locked;
-    final pin = ref.watch(settingsProvider.select((x) => x.lock));
-    final s = context.s;
-    Widget signOut() => TextButton(
-          onPressed: () => ref.read(syncProvider.notifier).disconnect(),
-          child: Text(s.signOut, style: T.tx(14, FontWeight.w700, T.textDim)),
-        );
     return Listener(
       onPointerDown: (_) => _touch(),
       onPointerSignal: (_) => _touch(),
@@ -139,27 +129,54 @@ class _WebLockGateState extends ConsumerState<WebLockGate> with WidgetsBindingOb
           excluding: locked,
           child: IgnorePointer(ignoring: locked, child: ExcludeFocus(excluding: locked, child: widget.child)),
         ),
+        // Su propia capa (Overlay): esto va por encima del Navigator, y el campo de la contraseña la necesita para sus
+        // controles de selección (sin ella fallaba al bloquearse: «pantalla ERROR»).
         if (locked)
           Positioned.fill(
-            child: pin && !usePassword
-                ? LockScreen(
-                    onUnlocked: _unlocked,
-                    footer: Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
-                        TextButton(onPressed: () => setState(() => usePassword = true), child: Text(s.usePassword)),
-                        signOut(),
-                      ]),
-                    ),
-                  )
-                : _PasswordLock(
-                    onUnlocked: _unlocked,
-                    footer: Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
-                      if (pin) TextButton(onPressed: () => setState(() => usePassword = false), child: Text(s.webPin)),
-                      signOut(),
-                    ]),
-                  ),
+            child: Overlay(initialEntries: [OverlayEntry(builder: (_) => _WebLockScreen(onUnlocked: _unlocked))]),
           ),
+      ]),
+    );
+  }
+}
+
+/// La pantalla de bloqueo del navegador: el PIN (si lo hay) o la contraseña, y cerrar sesión.
+class _WebLockScreen extends ConsumerStatefulWidget {
+  final VoidCallback onUnlocked;
+  const _WebLockScreen({required this.onUnlocked});
+
+  @override
+  ConsumerState<_WebLockScreen> createState() => _WebLockScreenState();
+}
+
+class _WebLockScreenState extends ConsumerState<_WebLockScreen> {
+  bool usePassword = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final pin = ref.watch(settingsProvider.select((x) => x.lock));
+    final s = context.s;
+    Widget signOut() => TextButton(
+          onPressed: () => ref.read(syncProvider.notifier).disconnect(),
+          child: Text(s.signOut, style: T.tx(14, FontWeight.w700, T.textDim)),
+        );
+    if (pin && !usePassword) {
+      return LockScreen(
+        onUnlocked: widget.onUnlocked,
+        footer: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+            TextButton(onPressed: () => setState(() => usePassword = true), child: Text(s.usePassword)),
+            signOut(),
+          ]),
+        ),
+      );
+    }
+    return _PasswordLock(
+      onUnlocked: widget.onUnlocked,
+      footer: Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+        if (pin) TextButton(onPressed: () => setState(() => usePassword = false), child: Text(s.webPin)),
+        signOut(),
       ]),
     );
   }

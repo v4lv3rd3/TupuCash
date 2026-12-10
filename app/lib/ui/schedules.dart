@@ -18,7 +18,7 @@ import 'guide.dart';
 
 /// Elección de repetición en la entrada rápida.
 class RepeatChoice {
-  final String freq; // day | week | month | year
+  final String freq; // once | day | week | month | year
   final int interval;
   final DateTime? end;
   final bool autoPost;
@@ -60,19 +60,26 @@ Future<(bool, RepeatChoice?)> showRepeatSheet(BuildContext context, RepeatChoice
                 groupValue: enabled ? choice.freq : null,
                 onChanged: (v) => setState(() {
                   enabled = v != null;
-                  if (v != null) choice = choice.copyWith(freq: v);
+                  // Una sola vez: por defecto pendiente de confirmar (para poner el importe de verdad).
+                  if (v != null) choice = choice.copyWith(freq: v, autoPost: v == 'once' ? false : null);
                 }),
                 child: Column(children: [
                   opt(s.noRepeat, null),
+                  opt(s.onceOnly, 'once'),
                   opt(s.everyDay, 'day'),
                   opt(s.everyWeek, 'week'),
                   GuideTarget('rep.month', child: opt(s.everyMonth, 'month')),
                   opt(s.everyYear, 'year'),
                 ]),
               ),
+              if (enabled && choice.freq == 'once')
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: Text(s.onceOnlySub, style: T.tx(12, FontWeight.w500, T.textDim)),
+                ),
               if (enabled) ...[
                 Divider(color: T.surf3),
-                ListTile(
+                if (choice.freq != 'once') ListTile(
                   title: Text(s.freqLabel(choice.freq, choice.interval), style: T.tx(15, FontWeight.w600, T.text)),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     IconButton(
@@ -88,7 +95,7 @@ Future<(bool, RepeatChoice?)> showRepeatSheet(BuildContext context, RepeatChoice
                     ),
                   ]),
                 ),
-                ListTile(
+                if (choice.freq != 'once') ListTile(
                   title: Text(s.until, style: T.tx(15, FontWeight.w600, T.text)),
                   trailing: Text(choice.end == null ? s.noEnd : s.shortDate(choice.end!), style: T.tx(14, FontWeight.w700, T.textDim)),
                   onTap: () async {
@@ -193,7 +200,8 @@ class SchedulesPage extends ConsumerWidget {
                         leading: TonalIcon(sc.kind == 'transfer' ? 'chart' : (cat?.icon ?? 'dots'), color),
                         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(14, FontWeight.w700, T.text)),
                         subtitle: Text(
-                            '${s.freqLabel(sc.freq, sc.interval)} · ${next == null ? s.noEnd : s.nextOn(s.shortDate(parseDateKey(next)))}${sc.time == null ? '' : ' · ${sc.time}'}',
+                            // Una sola vez: su fecha (ya pasada o no); si no, la próxima.
+                            '${s.freqLabel(sc.freq, sc.interval)} · ${sc.freq == 'once' ? s.shortDate(parseDateKey(sc.startDate)) : next == null ? s.noEnd : s.nextOn(s.shortDate(parseDateKey(next)))}${sc.time == null ? '' : ' · ${sc.time}'}',
                             style: T.tx(12, FontWeight.w500, T.textDim)),
                         trailing: Text(Money.format(sc.kind == 'expense' ? -sc.amountMinor : sc.amountMinor, acc?.currency ?? 'EUR', locale: locale),
                             style: T.tx(14, FontWeight.w800, sc.kind == 'income' ? T.income : T.text)),

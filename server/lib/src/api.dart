@@ -177,14 +177,15 @@ class Api {
           'x-content-type-options': 'nosniff',
           'referrer-policy': 'no-referrer',
           if (api) 'cache-control': 'no-store',
-          // El cliente web: solo lo suyo (nada de terceros), sin marcos y aislado (para la base de datos del navegador).
+          // El cliente web: solo lo suyo (nada de terceros) y sin que otra web lo meta en un marco.
           if (!api) ...{
             'x-frame-options': 'DENY',
             'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
-                "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+                "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; "
                 "manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
             'cross-origin-opener-policy': 'same-origin',
-            'cross-origin-embedder-policy': 'require-corp',
+            // Sin «Cross-Origin-Embedder-Policy»: bloqueaba los marcos de las extensiones (el menú de autorrelleno de
+            // Bitwarden salía pero no rellenaba) y la base del navegador va en IndexedDB, que no lo necesita.
             'cross-origin-resource-policy': 'same-origin',
             'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
           },

@@ -217,8 +217,27 @@ class BalanceBars extends StatelessWidget {
     double h(double v) => total == 0 ? 0 : v.abs() / total * height;
     const labelH = 16.0;
     // Sitio para el nombre de cada barra (mes, día…): crece con el tamaño de letra del sistema.
-    final nameH = math.max(22.0, 7 + MediaQuery.textScalerOf(context).scale(11) * 1.5);
-    return SizedBox(
+    final scaler = MediaQuery.textScalerOf(context);
+    final nameH = math.max(22.0, 7 + scaler.scale(11) * 1.5);
+    return LayoutBuilder(builder: (context, c) {
+      // Todos los nombres con el mismo tamaño. Si no caben (muchas barras), se enseña uno de cada [step] y siempre el de
+      // la barra elegida.
+      final slot = items.isEmpty ? c.maxWidth : c.maxWidth / items.length;
+      double widthOf(String t) => (TextPainter(
+            text: TextSpan(text: t, style: T.tx(11, FontWeight.w800, T.text)),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+          )..layout())
+          .width;
+      final widest = items.fold(0.0, (m, i) => math.max(m, widthOf(i.$1)));
+      final step = widest + 4 <= slot ? 1 : ((widest + 6) / slot).ceil();
+      // Alineados con el primer nombre que lleva año («ene 25»), para que se vea de qué año es cada tramo; si no, con
+      // el último.
+      final withYear = items.indexWhere((x) => x.$1.contains(' '));
+      final anchor = withYear >= 0 ? withYear : items.length - 1;
+      bool showName(int i) =>
+          i == selected || (step == 1 || ((i - anchor) % step == 0 && (selected == null || (i - selected!).abs() >= step)));
+      return SizedBox(
       height: height + labelH * 2 + nameH,
       child: Stack(children: [
         // Línea del cero.
@@ -245,13 +264,19 @@ class BalanceBars extends StatelessWidget {
                     ]),
                   ),
                   const SizedBox(height: 6),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 1),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(items[i].$1,
-                          maxLines: 1, softWrap: false, style: T.tx(11, i == selected ? FontWeight.w800 : FontWeight.w600, i == selected ? T.text : T.textDim)),
-                    ),
+                  // Sin encoger cada nombre por su cuenta: o se ve entero (aunque sobresalga un poco de su barra) o no se ve.
+                  SizedBox(
+                    height: nameH - 6,
+                    child: showName(i)
+                        ? OverflowBox(
+                            maxWidth: widest + 8,
+                            child: Text(items[i].$1,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.visible,
+                                style: T.tx(11, i == selected ? FontWeight.w800 : FontWeight.w600, i == selected ? T.text : T.textDim)),
+                          )
+                        : null,
                   ),
                 ]),
               ),
@@ -259,6 +284,7 @@ class BalanceBars extends StatelessWidget {
         ]),
       ]),
     );
+    });
   }
 
   Widget _label(String t, double v) => SizedBox(
@@ -282,6 +308,34 @@ class BalanceBars extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [BalanceBars] que recuerda la barra elegida: al tocar una (un mes, un día…) se marca y se ve su valor. Empieza en
+/// [initial] (la última o la mayor). Para gráficos que se construyen una vez (informes).
+class SelectableBars extends StatefulWidget {
+  final List<(String label, double value)> items;
+  final int? initial;
+  final double height;
+  final String Function(double)? valueLabel;
+  final Color? upColor;
+  const SelectableBars({super.key, required this.items, this.initial, this.height = 170, this.valueLabel, this.upColor});
+
+  @override
+  State<SelectableBars> createState() => _SelectableBarsState();
+}
+
+class _SelectableBarsState extends State<SelectableBars> {
+  late int? selected = widget.initial;
+
+  @override
+  Widget build(BuildContext context) => BalanceBars(
+        items: widget.items,
+        selected: selected,
+        onTap: (i) => setState(() => selected = i),
+        height: widget.height,
+        valueLabel: widget.valueLabel,
+        upColor: widget.upColor,
+      );
 }
 
 /// Etiqueta corta del eje Y con la coma decimal del idioma: 950 · 1,5k · 12k · 1,2M (sin «,0» de sobra).

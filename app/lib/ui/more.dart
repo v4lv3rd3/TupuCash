@@ -105,8 +105,7 @@ class MorePage extends ConsumerWidget {
       if (!simple) ('more.schedules', Icons.event_repeat_rounded, s.schedules, () => push(() => const SchedulesPage())),
       if (!simple) ('more.debts', Icons.handshake_rounded, s.debtsShort, () => push(() => const DebtsPage())),
       ('more.categories', Icons.category_rounded, s.categories, () => push(() => const CategoriesPage())),
-      // En el navegador, de momento sin copias en fichero (los datos están en el servidor).
-      if (!kIsWeb) ('more.backup', Icons.backup_rounded, s.backupShort, () => push(() => const BackupPage())),
+      ('more.backup', Icons.backup_rounded, s.backupShort, () => push(() => const BackupPage())),
       ('more.trash', Icons.delete_sweep_rounded, s.trash, () => push(() => const TrashPage())),
     ];
 
@@ -144,7 +143,7 @@ class MorePage extends ConsumerWidget {
               if (ref.watch(syncProvider).connected) MembersRow(jar: jar),
               const GuideTarget('more.defaultAccount', child: DefaultAccountRow()),
               if (!simple) moreRow(Icons.sell_rounded, s.tagsAndPayees, null, () => push(() => const TagsPayeesPage())),
-              if (!simple && !kIsWeb) GuideTarget('more.import', child: moreRow(Icons.download_rounded, s.importTitle, s.importSub, () => push(() => const ImportPage()))),
+              if (!simple) GuideTarget('more.import', child: moreRow(Icons.download_rounded, s.importTitle, s.importSub, () => push(() => const ImportPage()))),
               moreRow(Icons.savings_rounded, s.manageJars, '${jars.length}', () => push(() => const JarsPage())),
             ]),
           ),
@@ -425,8 +424,8 @@ class SettingsPage extends ConsumerWidget {
             ]),
           )),
         ],
-        if (!kIsWeb) SectionLabel(s.yourData),
-        if (!kIsWeb) Spotlight(id: 'data', focus: focus, child: Panel(
+        SectionLabel(s.yourData),
+        Spotlight(id: 'data', focus: focus, child: Panel(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(children: [
             GuideTarget('set.export', child: moreRow(Icons.ios_share_rounded, s.exportDataSettings, s.exportDataSettingsSub, () => shareFullBackup(ref))),

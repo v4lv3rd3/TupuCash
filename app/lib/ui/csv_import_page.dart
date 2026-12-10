@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../core/money.dart';
 import '../data/repository.dart' show AccountBalance;
@@ -185,7 +184,7 @@ class _CsvImportPageState extends ConsumerState<CsvImportPage> {
     if (widget.monefy) {
       // Copia de seguridad de Monefy (cifrada): trae los saldos iniciales. Si no lo es, se lee como CSV.
       if (MonefyBackup.decrypt(f.$2) != null) {
-        final b = await MonefyBackup.read(f.$2, tempDir: widget.tempDir ?? await getTemporaryDirectory());
+        final b = await MonefyBackup.read(f.$2, tempDir: widget.tempDir);
         if (b != null && mounted) {
           jarName.text = 'Monefy';
           setState(() {

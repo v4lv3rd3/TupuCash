@@ -155,7 +155,7 @@ class ReportsRepo {
     final ids = accountIds == null || accountIds.isEmpty ? null : accountIds.toList();
     final rows = await db.customSelect(
       '''
-      SELECT substr(t.date, 1, 7) AS m, l.category_id AS c, (t.schedule_id IS NOT NULL) AS f, SUM(l.base_minor) AS v
+      SELECT substr(t.date, 1, 7) AS m, l.category_id AS c, (t.schedule_id IS NOT NULL AND t.schedule_id NOT IN (SELECT id FROM schedules WHERE freq = 'once')) AS f, SUM(l.base_minor) AS v
       FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
       WHERE t.jar_id = ? AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND t.status = 'paid'
         AND t.date BETWEEN ? AND ? AND t.kind NOT IN ('opening', 'revaluation') AND l.category_id IS NOT NULL

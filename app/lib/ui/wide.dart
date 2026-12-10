@@ -43,3 +43,23 @@ class TwoPane extends StatelessWidget {
         ),
       ]);
 }
+
+/// El movimiento elegido en Hoy (pantalla ancha): su detalle va en la columna derecha.
+class SelectedTxn extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void set(String? id) => state = id;
+}
+
+final selectedTxnProvider = NotifierProvider<SelectedTxn, String?>(SelectedTxn.new);
+
+/// Marca que las filas de movimientos de debajo, al tocarlas, se eligen (y su detalle se ve al lado) en vez de abrir
+/// la hoja de acciones. Solo la pone Hoy en pantalla ancha.
+class TxnSelectScope extends InheritedWidget {
+  const TxnSelectScope({super.key, required super.child});
+
+  static bool active(BuildContext context) => context.dependOnInheritedWidgetOfExactType<TxnSelectScope>() != null;
+
+  @override
+  bool updateShouldNotify(TxnSelectScope oldWidget) => false;
+}

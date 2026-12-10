@@ -63,6 +63,15 @@ class Backup {
       throw const BackupException('invalid');
     }
     try {
+      return inspectDb(raw, currentSchema: currentSchema);
+    } finally {
+      raw.close();
+    }
+  }
+
+  /// Lo mismo que [inspect] con la copia ya abierta (en el navegador, en memoria). No la cierra.
+  static BackupInfo inspectDb(CommonDatabase raw, {required int currentSchema}) {
+    try {
       // Que el esquema de un fichero ajeno no pueda ejecutar funciones al leerlo; y una copia de la app no trae vistas.
       raw.execute('PRAGMA trusted_schema = OFF');
       final views = raw.select("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'view'").first['n'] as int;
@@ -79,8 +88,65 @@ class Backup {
       return (schema: schema, jars: jars, txns: txns);
     } on SqliteException {
       throw const BackupException('invalid');
-    } finally {
-      raw.close();
+    }
+  }
+
+  /// Quita los disparadores que traiga una copia (los de sincronizar son de cada dispositivo): así nada escrito por otro
+  /// se ejecuta al ponerla al día.
+  static void dropTriggers(CommonDatabase raw) {
+    raw.execute('PRAGMA trusted_schema = OFF');
+    for (final r in raw.select("SELECT name FROM sqlite_master WHERE type = 'trigger'").toList()) {
+      raw.execute('DROP TRIGGER IF EXISTS "${(r['name'] as String).replaceAll('"', '""')}"');
+    }
+  }
+
+  /// Sustituye todos los datos por los de [source] (una copia ya abierta y puesta al día), fila a fila, sin `ATTACH`
+  /// (en el navegador la base de la app está en otro hilo). [settings]: también los ajustes que viajan.
+  Future<void> copyFrom(AppDatabase source, {bool settings = false}) async {
+    final tables = [for (final t in db.allTables) t.actualTableName]..remove('prefs');
+    await db.transaction(() async {
+      for (final t in tables) {
+        final mine = await _columns('main', t);
+        final theirs = (await source.customSelect('PRAGMA table_info("$t")').get()).map((r) => r.read<String>('name')).toSet();
+        final cols = mine.where(theirs.contains).toList();
+        await db.customStatement('DELETE FROM "$t"');
+        if (cols.isEmpty) continue;
+        final list = cols.map((c) => '"$c"').join(', ');
+        final rows = await source.customSelect('SELECT $list FROM "$t"').get();
+        await _insertRows(db, t, cols, [for (final r in rows) r.data]);
+      }
+      if (settings) {
+        for (final r in await source.customSelect('SELECT key, value FROM prefs').get()) {
+          final k = r.read<String>('key');
+          if (!isPortableSetting(k)) continue;
+          await db.customStatement('INSERT OR REPLACE INTO prefs (key, value) VALUES (?, ?)', [k, r.read<String>('value')]);
+        }
+      }
+    });
+    db.notifyUpdates({for (final t in db.allTables) TableUpdate.onTable(t)});
+  }
+
+  /// Copia todos los datos (y los ajustes) de la app en [target], una base vacía con el esquema actual (en el
+  /// navegador, para hacer el fichero de la copia).
+  Future<void> copyInto(AppDatabase target) async {
+    await target.transaction(() async {
+      for (final t in [for (final t in db.allTables) t.actualTableName]) {
+        await target.customStatement('DELETE FROM "$t"');
+        final rows = await db.customSelect('SELECT * FROM "$t"').get();
+        if (rows.isEmpty) continue;
+        await _insertRows(target, t, rows.first.data.keys.toList(), [for (final r in rows) r.data]);
+      }
+    });
+  }
+
+  /// Inserta [rows] en [table] de 100 en 100 (en el navegador cada sentencia es un viaje a la base).
+  static Future<void> _insertRows(AppDatabase into, String table, List<String> cols, List<Map<String, Object?>> rows) async {
+    final list = cols.map((c) => '"$c"').join(', ');
+    final one = '(${List.filled(cols.length, '?').join(', ')})';
+    for (var i = 0; i < rows.length; i += 100) {
+      final chunk = rows.sublist(i, i + 100 > rows.length ? rows.length : i + 100);
+      await into.customStatement('INSERT INTO "$table" ($list) VALUES ${List.filled(chunk.length, one).join(', ')}',
+          [for (final r in chunk) for (final c in cols) r[c]]);
     }
   }
 
@@ -95,10 +161,7 @@ class Backup {
     // base de la app): así nada escrito por otro se ejecuta al ponerla al día.
     final clean = openSqliteFile(work.path);
     try {
-      clean.execute('PRAGMA trusted_schema = OFF');
-      for (final r in clean.select("SELECT name FROM sqlite_master WHERE type = 'trigger'").toList()) {
-        clean.execute('DROP TRIGGER IF EXISTS "${(r['name'] as String).replaceAll('"', '""')}"');
-      }
+      dropTriggers(clean);
     } finally {
       clean.close();
     }

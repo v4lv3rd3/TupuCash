@@ -23,7 +23,8 @@ QueryExecutor openAppDatabase() {
   return DatabaseConnection.delayed(Future(() async {
     final probe = await WasmDatabase.probe(sqlite3Uri: _sqlite3, driftWorkerUri: _worker, databaseName: _name);
     // Por orden: OPFS compartido entre pestañas (rápido), IndexedDB compartido (la base en memoria y guardada aparte:
-    // rápido), y lo demás. «opfsLocks» va el último: es correcto pero cada consulta tarda mucho.
+    // rápido), y lo demás. «opfsLocks» va el último: es correcto pero cada consulta tarda mucho (y además necesita la
+    // cabecera COEP, que el servidor ya no manda porque rompía el autorrelleno de los gestores de contraseñas).
     const order = [
       WasmStorageImplementation.opfsShared,
       WasmStorageImplementation.sharedIndexedDb,

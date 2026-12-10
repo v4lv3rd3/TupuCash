@@ -219,7 +219,8 @@ void main() {
     expect(await root.readAsString(), 'APP');
     expect(root.headers['content-security-policy'], allOf(contains("default-src 'self'"), contains("frame-ancestors 'none'")));
     expect(root.headers['cross-origin-opener-policy'], 'same-origin');
-    expect(root.headers['cross-origin-embedder-policy'], 'require-corp');
+    // Sin COEP: rompía el autorrelleno de los gestores de contraseñas (sus marcos de extensión).
+    expect(root.headers['cross-origin-embedder-policy'], isNull);
     expect(root.headers['x-frame-options'], 'DENY');
     final wasm = await withWeb.handler(Request('GET', Uri.parse('http://x/sqlite3.wasm')));
     expect(wasm.headers['content-type'], 'application/wasm');

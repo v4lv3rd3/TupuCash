@@ -23,6 +23,7 @@ void main() {
   testWidgets('recuperar una copia con sus ajustes los aplica en la app', (tester) async {
     late Directory dir;
     late String path;
+    late Uint8List bytes;
     late AppDatabase db;
     late Repository repo;
     late String jarId;
@@ -37,6 +38,7 @@ void main() {
       await ra.setPref('simple', '1');
       await ra.setPref('jar', ja);
       path = (await Backup(a).exportTo(dir)).path;
+      bytes = await File(path).readAsBytes();
       await a.close();
       db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
       repo = Repository(db);
@@ -58,7 +60,7 @@ void main() {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           supportedLocales: const [Locale('es')],
           locale: const Locale('es'),
-          home: BackupPage(pickPath: () async => path),
+          home: BackupPage(pickBytes: () async => bytes),
         );
       }),
     ));

@@ -18,6 +18,10 @@ class Debts {
 
   static bool isDebt(Account a) => a.subtype == 'receivable' || a.subtype == 'payable';
 
+  /// ¿Me lo deben a mí? Manda el saldo (un préstamo que me devolvieron de más queda en negativo: ahora lo debo yo);
+  /// a cero, el tipo de deuda.
+  static bool owedToMe(Account a, int balanceMinor) => balanceMinor != 0 ? balanceMinor > 0 : a.subtype == 'receivable';
+
   Stream<List<Contact>> watchContacts(String jarId) => (db.select(db.contacts)
         ..where((c) => c.jarId.equals(jarId) & c.deletedAt.isNull())
         ..orderBy([(c) => OrderingTerm.asc(c.name)]))
@@ -128,9 +132,10 @@ class Debts {
     return n;
   }
 
-  /// Devolución (parcial o total): me devuelven a [accountId] o devuelvo desde [accountId].
-  Future<String> repay({required Account debt, required String accountId, required int amountMinor, required String date, String note = ''}) =>
-      debt.subtype == 'receivable'
+  /// Devolución (parcial o total): me devuelven a [accountId] o devuelvo desde [accountId] (según hacia qué lado esté
+  /// el saldo: si me devolvieron de más un préstamo, ahora devuelvo yo).
+  Future<String> repay({required Account debt, required String accountId, required int amountMinor, required String date, String note = ''}) async =>
+      owedToMe(debt, await balance(debt.id))
           ? repo.addTransfer(jarId: debt.jarId, fromAccountId: debt.id, toAccountId: accountId, amountMinor: amountMinor,
               currency: debt.currency, date: date, note: note)
           : repo.addTransfer(jarId: debt.jarId, fromAccountId: accountId, toAccountId: debt.id, amountMinor: amountMinor,
@@ -149,11 +154,13 @@ class Debts {
   }
 
   /// Condonar lo que queda: si me lo debían, es un gasto; si lo debía yo, un ingreso. La deuda queda a cero.
+  ///
+  /// Manda el signo del saldo, no el tipo de deuda: si me devolvieron de más (un préstamo que queda en negativo, ahora
+  /// lo debo yo) quedármelo es un ingreso; si pagué de más una deuda mía, perdonarlo es un gasto.
   Future<void> forgive({required Account debt, required String date, required String locale}) async {
     final rest = await balance(debt.id);
     if (rest == 0) return;
-    final receivable = debt.subtype == 'receivable';
-    final kind = receivable ? 'expense' : 'income';
+    final kind = rest > 0 ? 'expense' : 'income';
     final cat = await _forgivenCategory(debt.jarId, kind, locale);
     await repo.addIncomeExpense(jarId: debt.jarId, kind: kind, accountId: debt.id, currency: debt.currency,
         split: [(cat, rest.abs())], date: date, note: locale == 'en' ? 'Forgiven' : 'Condonado');
@@ -254,10 +261,10 @@ class PersonDebt {
   final List<AccountBalance> debts;
   const PersonDebt(this.contact, this.debts);
 
-  static bool _receivable(AccountBalance b) => b.account.subtype == 'receivable';
-
-  int get owedToMe => debts.where(_receivable).fold(0, (a, b) => a + b.balanceMinor);
-  int get iOwe => -debts.where((b) => !_receivable(b)).fold(0, (a, b) => a + b.balanceMinor);
+  /// Lo que me deben y lo que debo, por el signo del saldo de cada deuda (no por su tipo: un préstamo que me
+  /// devolvieron de más cuenta como lo que debo).
+  int get owedToMe => debts.where((b) => b.balanceMinor > 0).fold(0, (a, b) => a + b.balanceMinor);
+  int get iOwe => -debts.where((b) => b.balanceMinor < 0).fold(0, (a, b) => a + b.balanceMinor);
   int get net => owedToMe - iOwe;
   bool get settled => debts.every((b) => b.balanceMinor == 0);
 

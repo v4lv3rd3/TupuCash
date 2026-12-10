@@ -85,6 +85,14 @@ Future<Uint8List> toPdf({
 /// con los nombres de columna de la base de datos), `settings.json` (los ajustes que viajan) y la carpeta
 /// `attachments/` con las fotos.
 Future<File> exportAll(AppDatabase db, Directory outDir, {Directory? attachmentsBase, DateTime? now}) async {
+  final (name, zip) = await exportAllBytes(db, attachmentsBase: attachmentsBase, now: now);
+  final out = File('${outDir.path}/$name');
+  await out.writeAsBytes(zip, flush: true);
+  return out;
+}
+
+/// Lo mismo que [exportAll], como (nombre del fichero, bytes del zip). Sin [attachmentsBase] (navegador), sin fotos.
+Future<(String, Uint8List)> exportAllBytes(AppDatabase db, {Directory? attachmentsBase, DateTime? now}) async {
   final tables = <String, List<Map<String, Object?>>>{};
   for (final t in db.allTables) {
     if (t.actualTableName == 'prefs') continue; // los ajustes van aparte, solo los que viajan (settings.json)
@@ -115,7 +123,5 @@ Future<File> exportAll(AppDatabase db, Directory outDir, {Directory? attachments
     }
   }
   final zip = ZipEncoder().encode(archive);
-  final out = File('${outDir.path}/TupuCash-export-${dateKey(now ?? DateTime.now())}.zip');
-  await out.writeAsBytes(zip, flush: true);
-  return out;
+  return ('TupuCash-export-${dateKey(now ?? DateTime.now())}.zip', Uint8List.fromList(zip));
 }

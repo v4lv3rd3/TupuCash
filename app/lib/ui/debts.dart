@@ -233,8 +233,9 @@ class PersonDebtPage extends ConsumerWidget {
       if (v != null && v.trim().isNotEmpty) await debts.renameContact(contactId, v, locale);
     }
 
-    final owed = d.open.where((b) => b.account.subtype == 'receivable').toList();
-    final owe = d.open.where((b) => b.account.subtype == 'payable').toList();
+    // Por el signo del saldo: un préstamo que me devolvieron de más va con lo que debo.
+    final owed = d.open.where((b) => b.balanceMinor > 0).toList();
+    final owe = d.open.where((b) => b.balanceMinor < 0).toList();
     return Scaffold(
       appBar: AppBar(title: Text(d.contact.name, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
@@ -308,7 +309,9 @@ class _DebtCardState extends ConsumerState<DebtCard> {
     final cur = b.account.currency;
     final debts = ref.read(debtsProvider);
     String money(int v) => Money.format(v, cur, locale: locale);
-    final receivable = b.account.subtype == 'receivable';
+    // Hacia qué lado está ahora (no el tipo de deuda: si me devolvieron de más, lo debo yo).
+    final receivable = Debts.owedToMe(b.account, b.balanceMinor);
+    final lent = b.account.subtype == 'receivable';
     final pending = b.balanceMinor.abs();
     final color = pending == 0 ? T.textDim : (receivable ? T.income : T.expense);
     final today = dateKey(DateTime.now());
@@ -358,7 +361,7 @@ class _DebtCardState extends ConsumerState<DebtCard> {
           Text(pending == 0 ? s.settledUp : money(pending), style: T.tx(16, FontWeight.w800, color)),
           IconButton(tooltip: s.editDebt, icon: Icon(Icons.edit_rounded, size: 20, color: T.textDim), onPressed: edit),
         ]),
-        if (receivable && pending > 0) _OpportunityCost(account: b.account, pending: pending),
+        if (lent && receivable && pending > 0) _OpportunityCost(account: b.account, pending: pending),
         if (pending > 0 && b.account.dueDate != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -379,9 +382,9 @@ class _DebtCardState extends ConsumerState<DebtCard> {
             ),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(context,
-                appPageRoute(builder: (_) => NewDebtPage(contactName: widget.person.name, lend: receivable, intoDebt: b.account))),
+                appPageRoute(builder: (_) => NewDebtPage(contactName: widget.person.name, lend: lent, intoDebt: b.account))),
             icon: const Icon(Icons.add_rounded, size: 18),
-            label: Text(receivable ? s.lendMore : s.borrowMore, style: T.tx(13, FontWeight.w700)),
+            label: Text(lent ? s.lendMore : s.borrowMore, style: T.tx(13, FontWeight.w700)),
           ),
           if (pending > 0) TextButton(onPressed: forgive, child: Text(s.forgiveRest, style: T.tx(13, FontWeight.w700, T.textDim))),
         ]),
@@ -570,7 +573,7 @@ class _RepaySheetState extends State<_RepaySheet> {
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final receivable = widget.debt.account.subtype == 'receivable';
+    final receivable = Debts.owedToMe(widget.debt.account, widget.debt.balanceMinor);
     final v = parseUserNumber(amount.text);
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),

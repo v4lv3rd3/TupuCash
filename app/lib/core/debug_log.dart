@@ -113,8 +113,15 @@ abstract final class DebugLog {
 
   /// Fichero para compartir: una cabecera (versión, sistema…) y las líneas.
   static Future<File> export(Directory dir, Map<String, String> header) async {
+    final (name, text) = await exportText(header);
+    final f = File('${dir.path}/$name');
+    await f.writeAsString(text);
+    return f;
+  }
+
+  /// El registro con su cabecera: (nombre del fichero, texto). En el navegador se descarga tal cual.
+  static Future<(String, String)> exportText(Map<String, String> header) async {
     await _writes;
-    final f = File('${dir.path}/TupuCash-registro-${DateTime.now().toIso8601String().substring(0, 10)}.txt');
     final b = StringBuffer()
       ..writeln('Registro de depuración de TupuCash')
       ..writeln('No contiene importes, notas, nombres, la dirección del servidor ni el usuario.')
@@ -125,8 +132,7 @@ abstract final class DebugLog {
     b
       ..writeln()
       ..writeln(_lines.isEmpty ? '(vacío)' : _lines.join('\n'));
-    await f.writeAsString(b.toString());
-    return f;
+    return ('TupuCash-registro-${DateTime.now().toIso8601String().substring(0, 10)}.txt', b.toString());
   }
 
   static void clearForTests() => _lines.clear();

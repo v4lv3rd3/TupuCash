@@ -47,18 +47,17 @@ class MonefyBackup {
     return Uint8List.sublistView(out, 0, len);
   }
 
-  /// Lee la copia. [tempDir]: dónde dejar la base de datos descifrada mientras se lee (se borra al terminar).
+  /// Lee la copia. [tempDir]: dónde dejar la base de datos descifrada mientras se lee en el móvil (se borra al terminar;
+  /// sin él, la carpeta temporal; en el navegador se lee en memoria).
   /// Devuelve null si el fichero no es una copia de Monefy.
-  static Future<MonefyBackup?> read(List<int> bytes, {required Directory tempDir}) async {
+  static Future<MonefyBackup?> read(List<int> bytes, {Directory? tempDir}) async {
     final plain = decrypt(bytes);
     if (plain == null) return null;
-    final file = File('${tempDir.path}/monefy-${DateTime.now().microsecondsSinceEpoch}.sqlite');
-    await file.writeAsBytes(plain, flush: true);
     final CommonDatabase db;
+    final Future<void> Function() done;
     try {
-      db = openSqliteFile(file.path, readOnly: true);
+      (db, done) = await openSqliteBytes(plain, tempPath: tempDir?.path);
     } catch (_) {
-      await file.delete();
       return null;
     }
     try {
@@ -70,8 +69,7 @@ class MonefyBackup {
     } on SqliteException {
       return null;
     } finally {
-      db.close();
-      if (await file.exists()) await file.delete();
+      await done();
     }
   }
 

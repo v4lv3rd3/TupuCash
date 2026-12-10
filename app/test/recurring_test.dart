@@ -211,4 +211,21 @@ void main() {
       expect(await yields(), isEmpty);
     });
   });
+
+  test('una sola vez: una única ocurrencia, pendiente de confirmar, con su hora para el aviso', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final repo = Repository(db);
+    final jar = await repo.ensureDefaultJar('es');
+    final acc = (await db.select(db.accounts).get()).first.id;
+    final cat = (await db.select(db.categories).get()).firstWhere((c) => c.kind == 'expense').id;
+    final id = await repo.createSchedule(jarId: jar, kind: 'expense', accountId: acc, categoryId: cat, amountMinor: 1500,
+        note: 'Peluquero', freq: 'once', startDate: '2027-03-04', autoPost: false, time: '10:30');
+    await repo.recurring.runAll(now: DateTime(2027, 3, 1));
+    await repo.recurring.runAll(now: DateTime(2027, 6, 1));
+    final txns = await (db.select(db.txns)..where((t) => t.scheduleId.equals(id))).get();
+    expect(txns.map((t) => (t.date, t.status)), [('2027-03-04', 'planned')]);
+    expect(occurrences(start: '2027-03-04', freq: 'once', interval: 1, until: '2030-01-01'), ['2027-03-04']);
+    expect(occurrences(start: '2027-03-04', freq: 'once', interval: 1, afterExclusive: '2027-03-04', until: '2030-01-01'), isEmpty);
+    await db.close();
+  });
 }

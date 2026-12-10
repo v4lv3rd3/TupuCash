@@ -875,8 +875,9 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
     final locale = Localizations.localeOf(context).languageCode;
     final name = person?.name ?? newPerson ?? '';
     final d = person == null ? null : ref.watch(personDebtsProvider).where((x) => x.contact.id == person!.id).firstOrNull;
-    final mine = d?.open.where((b) => b.account.subtype == 'receivable').toList() ?? const <AccountBalance>[];
-    final theirs = d?.open.where((b) => b.account.subtype == 'payable').toList() ?? const <AccountBalance>[];
+    // Por el signo del saldo: un préstamo que me devolvieron de más cuenta como lo que debo yo.
+    final mine = d?.open.where((b) => b.balanceMinor > 0).toList() ?? const <AccountBalance>[];
+    final theirs = d?.open.where((b) => b.balanceMinor < 0).toList() ?? const <AccountBalance>[];
     final (net, netColor) = _netText(s, d, jar.baseCurrency, locale);
     Widget option(DebtAction a, IconData icon, String title, String sub, Color color, {bool enabled = true}) => Padding(
           padding: const EdgeInsets.only(bottom: 10),

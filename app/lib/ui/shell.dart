@@ -285,8 +285,8 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     // En tablet el contenido no se estira: cada pestaña con su ancho máximo, centrada.
     // Presupuesto, más ancho (caben más círculos por fila).
     final body = IndexedStack(index: index, children: [
-      // En pantalla ancha, Saldo va a dos columnas (cuentas y ficha): más ancho.
-      for (var i = 0; i < pages.length; i++) MaxWidth(width: i == 2 ? 1040 : (i == 1 && isWideLayout(context) ? 1400 : 760), child: pages[i]),
+      // En pantalla ancha, Hoy y Saldo van a dos columnas (lista y detalle): más ancho.
+      for (var i = 0; i < pages.length; i++) MaxWidth(width: i == 2 ? 1040 : ((i == 0 || i == 1) && isWideLayout(context) ? 1400 : 760), child: pages[i]),
     ]);
     final size = MediaQuery.sizeOf(context);
     // Borrador de la entrada rápida: barra rojiza encima de la navegación, en todas las pestañas.

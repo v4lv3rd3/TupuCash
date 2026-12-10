@@ -1,11 +1,10 @@
-import 'dart:io';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
 
 import '../core/ids.dart';
 import '../core/money.dart';
@@ -16,6 +15,7 @@ import '../data/exporters.dart';
 import '../data/reports.dart';
 import '../data/repository.dart';
 import '../l10n/strings.dart';
+import '../platform/deliver_file.dart';
 import '../state/providers.dart';
 import 'budget.dart' show barLabel;
 import 'charts.dart';
@@ -285,14 +285,13 @@ class _ReportPageState extends ConsumerState<ReportPage> {
       (label: 'QIF', sub: s.exportQifSub, trailing: null, value: 'qif', selected: false),
     ]);
     if (format == null) return;
-    final dir = await getTemporaryDirectory();
-    final base = '${dir.path}/tupucash-${widget.type.name}-${period.fromKey}_${period.toKey}';
-    final File file;
-    final String mime;
+    final base = 'tupucash-${widget.type.name}-${period.fromKey}_${period.toKey}';
+    final Uint8List bytes;
+    final String mime, ext;
     switch (format) {
       case 'pdf':
         final font = pw.Font.ttf(await rootBundle.load('assets/fonts/PlusJakartaSans.ttf'));
-        final bytes = await toPdf(
+        bytes = await toPdf(
           title: widget.type.title(s),
           subtitle: '${s.shortDate(period.from)} ${period.from.year} – ${s.shortDate(period.to)} ${period.to.year} · ${ref.read(currentJarProvider)?.name ?? ''}',
           views: lastTxns,
@@ -302,20 +301,17 @@ class _ReportPageState extends ConsumerState<ReportPage> {
           totalLabel: s.total,
           font: font,
         );
-        file = File('$base.pdf');
-        await file.writeAsBytes(bytes);
-        mime = 'application/pdf';
+        (mime, ext) = ('application/pdf', 'pdf');
       case 'qif':
-        file = File('$base.qif');
-        await file.writeAsString(toQif(lastTxns));
-        mime = 'application/qif';
+        bytes = Uint8List.fromList(utf8.encode(toQif(lastTxns)));
+        (mime, ext) = ('application/qif', 'qif');
       default:
         final csv = ReportsRepo.toCsv(lastTxns, category: (v) => _catLabel(s, v));
-        file = File('$base.csv');
-        await file.writeAsString('﻿$csv'); // BOM: Excel abre bien los acentos
-        mime = 'text/csv';
+        bytes = Uint8List.fromList(utf8.encode('\uFEFF$csv')); // BOM: Excel abre bien los acentos
+        (mime, ext) = ('text/csv', 'csv');
     }
-    await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: mime)], subject: widget.type.title(s)));
+    // En el móvil, «Compartir»; en el navegador, se descarga.
+    await deliverFile('$base.$ext', bytes, mime: mime, subject: widget.type.title(s));
   }
 
   @override
@@ -581,9 +577,9 @@ class _ReportPageState extends ConsumerState<ReportPage> {
           const SizedBox(height: 12),
           Panel(
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: BalanceBars(
-              items: [for (var i = 0; i < months.length; i++) (_monthLabel(s, months[i].month), values[i] / 100)],
-              selected: maxI,
+            child: SelectableBars(
+              items: [for (var i = 0; i < months.length; i++) (_barMonth(s, months[i].month, months.length), values[i] / 100)],
+              initial: maxI,
               upColor: accentColor,
               valueLabel: (v) => axisLabel(v, locale),
             ),
@@ -625,9 +621,10 @@ class _ReportPageState extends ConsumerState<ReportPage> {
           const SizedBox(height: 12),
           Panel(
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: BalanceBars(
-              items: [for (final m in months) (_monthLabel(s, m.month), ((m.savingsRate ?? 0) * 100).clamp(-200, 100).toDouble())],
-              selected: months.length - 1,
+            child: SelectableBars(
+              items: [for (final m in months) (_barMonth(s, m.month, months.length), ((m.savingsRate ?? 0) * 100).clamp(-200, 100).toDouble())],
+              initial: months.length - 1,
+              upColor: accentColor, // con el color de acento (no es ingreso ni gasto)
               valueLabel: (v) => '${v.round()} %',
             ),
           ),
@@ -674,9 +671,9 @@ class _ReportPageState extends ConsumerState<ReportPage> {
           const SizedBox(height: 12),
           Panel(
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: BalanceBars(
-              items: [for (final f in flow) (_monthLabel(s, f.$1), (f.$2 - f.$3) / 100)],
-              selected: flow.length - 1,
+            child: SelectableBars(
+              items: [for (final f in flow) (_barMonth(s, f.$1, flow.length), (f.$2 - f.$3) / 100)],
+              initial: flow.length - 1,
               valueLabel: (v) => '${v >= 0 ? '+' : '−'}${axisLabel(v.abs(), locale)}',
             ),
           ),
@@ -690,7 +687,9 @@ class _ReportPageState extends ConsumerState<ReportPage> {
       case ReportType.fixedVariable:
         final months = await rr.monthly(jarId, period, accountIds: filtered);
         final exp = months.fold(0, (a, m) => a + m.expense), fixed = months.fold(0, (a, m) => a + m.fixedExpense);
-        final schedules = (ref.read(schedulesProvider).value ?? const []).where((x) => x.deletedAt == null && x.kind == 'expense').toList();
+        // Lo de una sola vez no es un compromiso fijo.
+        final schedules =
+            (ref.read(schedulesProvider).value ?? const []).where((x) => x.deletedAt == null && x.kind == 'expense' && x.freq != 'once').toList();
         double perMonth(String freq, int interval) => switch (freq) {
               'day' => 30.44 / interval,
               'week' => 4.345 / interval,
@@ -710,9 +709,9 @@ class _ReportPageState extends ConsumerState<ReportPage> {
           const SizedBox(height: 12),
           Panel(
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: BalanceBars(
-              items: [for (final m in months) (_monthLabel(s, m.month), m.fixedExpense / 100)],
-              selected: months.length - 1,
+            child: SelectableBars(
+              items: [for (final m in months) (_barMonth(s, m.month, months.length), m.fixedExpense / 100)],
+              initial: months.length - 1,
               upColor: T.warning,
               valueLabel: (v) => axisLabel(v, locale),
             ),
@@ -790,9 +789,10 @@ class _ReportPageState extends ConsumerState<ReportPage> {
           const SizedBox(height: 12),
           Panel(
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: BalanceBars(
-              items: [for (final m in months) (_monthLabel(s, m.$1), m.$2 / 100)],
-              selected: months.length - 1,
+            child: SelectableBars(
+              items: [for (final m in months) (_barMonth(s, m.$1, months.length), m.$2 / 100)],
+              initial: months.length - 1,
+              upColor: accentColor, // con el color de acento
               valueLabel: (v) => axisLabel(v, locale),
             ),
           ),
@@ -964,6 +964,9 @@ String _catLabel(S s, TxnView v) {
 }
 
 /// Mes corto para el eje de las barras («ene», o «ene 26» con [year]).
+/// Nombre de una barra mensual: con más de 12 meses, enero lleva el año («ene 25») para saber de qué año es cada uno.
+String _barMonth(S s, DateTime m, int count) => _monthLabel(s, m, year: count > 12 && m.month == 1);
+
 String _monthLabel(S s, DateTime m, {bool year = false}) {
   final l = barLabel(s, BudgetKind.month, Period.month(m));
   return year ? '$l ${m.year % 100}' : l;
