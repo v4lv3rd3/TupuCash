@@ -114,6 +114,12 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
   String? accountId;
   String? toAccountId;
   late DateTime date = widget.initialDate ?? DateTime.now();
+
+  /// Hora de un movimiento con fecha futura («HH:mm»); null = todo el día. Con fecha futura se guarda planificado
+  /// (pendiente de confirmar, con el aviso a esa hora).
+  String? planTime;
+
+  bool get _future => dateKey(date).compareTo(dateKey(DateTime.now())) > 0;
   String note = '';
   bool showNote = false;
   List<String> recent = const [];
@@ -425,8 +431,11 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       ScaffoldMessenger.of(context).showSnackBar(notice(s.sameAccount, kind: NoticeKind.warning));
       return;
     }
-    final r = widget.draft?.isEdit == true ? null : repeat;
     final editId = widget.draft?.editTxnId;
+    // Fecha futura sin repetir: queda planificado («Una sola vez»), pendiente de confirmar (por si cambia el importe) y
+    // con el aviso a su hora (o, de todo el día, a la de los avisos).
+    final plannedOnce = repeat == null && editId == null && _future && split == null && !inUnits;
+    final r = widget.draft?.isEdit == true ? null : (plannedOnce ? RepeatChoice(freq: 'once', autoPost: false, time: planTime) : repeat);
     // Reparto: la primera categoría se queda con el resto del importe actual.
     List<(String, int)>? parts;
     if (split != null && kind != EntryKind.transfer) {
@@ -1183,7 +1192,20 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       final today = DateTime.now();
       final d0 = DateTime(today.year, today.month, today.day);
       final diff = d0.difference(DateTime(date.year, date.month, date.day)).inDays;
+      if (diff < 0 && repeat == null) return '${s.shortDate(date)} · ${planTime ?? s.allDay}';
       return switch (diff) { 0 => s.today, 1 => s.yesterday, 2 => s.dayBefore, _ => s.shortDate(date) };
+    }
+
+    /// Hora de un día futuro: una concreta o todo el día.
+    Future<void> pickPlanTime() async {
+      final r = await showOptionsSheet<bool>(context, title: s.planTimeQ, options: [
+        (label: s.allDay, sub: s.allDaySub, trailing: null, value: false, selected: planTime == null),
+        (label: s.atTime, sub: planTime, trailing: null, value: true, selected: planTime != null),
+      ], icons: {false: Icons.wb_sunny_outlined, true: Icons.schedule_rounded});
+      if (r == null || !mounted) return;
+      if (!r) return setState(() => planTime = null);
+      final t = await pickTime(context, planTime);
+      if (t != null) setState(() => planTime = t);
     }
 
     Future<void> pickAccount({required bool isTo}) async {
@@ -1214,14 +1236,28 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         (label: s.yesterday, sub: s.shortDate(opts[1]), trailing: null, value: 1, selected: dateKey(date) == dateKey(opts[1])),
         (label: s.dayBefore, sub: s.shortDate(opts[2]), trailing: null, value: 2, selected: dateKey(date) == dateKey(opts[2])),
         (label: s.pickDate, sub: null, trailing: null, value: 3, selected: false),
+        // Día futuro: también la hora (o todo el día).
+        if (_future && repeat == null) (label: s.planTimeQ, sub: planTime ?? s.allDay, trailing: null, value: 4, selected: false),
       ]);
       if (r == null) return;
       _dirty = true;
-      if (r < 3) return setState(() => date = opts[r]);
+      if (r == 4) return pickPlanTime();
+      if (r < 3) {
+        return setState(() {
+          date = opts[r];
+          planTime = null;
+        });
+      }
       if (!mounted) return;
       final picked = await showDatePicker(
           context: context, initialDate: date, firstDate: DateTime(2000), lastDate: DateTime(today.year + 5));
-      if (picked != null) setState(() => date = picked);
+      if (picked == null) return;
+      setState(() {
+        date = picked;
+        if (!_future) planTime = null;
+      });
+      // Un día futuro se planifica: ¿a qué hora?
+      if (_future && repeat == null && widget.draft?.editTxnId == null) await pickPlanTime();
     }
 
     Future<void> pickDue() async {

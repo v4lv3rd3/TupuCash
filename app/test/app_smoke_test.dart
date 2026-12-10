@@ -476,7 +476,7 @@ void main() {
     await tester.tap(find.text('Ingresos/gastos'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await settle(tester);
-    expect(find.text('Comienzo'), findsOneWidget);
+    expect(find.text('Desde'), findsOneWidget);
     expect(find.text('24,60 €'), findsWidgets);
     await tester.tap(find.text('Comida').last);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));

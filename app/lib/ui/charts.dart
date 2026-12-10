@@ -310,34 +310,6 @@ class BalanceBars extends StatelessWidget {
   }
 }
 
-/// [BalanceBars] que recuerda la barra elegida: al tocar una (un mes, un día…) se marca y se ve su valor. Empieza en
-/// [initial] (la última o la mayor). Para gráficos que se construyen una vez (informes).
-class SelectableBars extends StatefulWidget {
-  final List<(String label, double value)> items;
-  final int? initial;
-  final double height;
-  final String Function(double)? valueLabel;
-  final Color? upColor;
-  const SelectableBars({super.key, required this.items, this.initial, this.height = 170, this.valueLabel, this.upColor});
-
-  @override
-  State<SelectableBars> createState() => _SelectableBarsState();
-}
-
-class _SelectableBarsState extends State<SelectableBars> {
-  late int? selected = widget.initial;
-
-  @override
-  Widget build(BuildContext context) => BalanceBars(
-        items: widget.items,
-        selected: selected,
-        onTap: (i) => setState(() => selected = i),
-        height: widget.height,
-        valueLabel: widget.valueLabel,
-        upColor: widget.upColor,
-      );
-}
-
 /// Etiqueta corta del eje Y con la coma decimal del idioma: 950 · 1,5k · 12k · 1,2M (sin «,0» de sobra).
 String axisLabel(double v, String locale) {
   if (Money.hidden) return '•';

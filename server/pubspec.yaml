@@ -1,6 +1,6 @@
 name: tupucash_server
 description: Servidor de sincronización autoalojable de TupuCash.
-version: 0.9.14
+version: 0.9.15
 publish_to: none
 
 environment:

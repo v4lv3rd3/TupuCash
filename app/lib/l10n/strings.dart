@@ -746,6 +746,13 @@ class S {
   String get rPersonalDebts => _('Deudas personales', 'Personal debts');
   String get allExpenses => _('Todos los gastos', 'All spending');
   String get monthlyAverage => _('Media al mes', 'Monthly average');
+  String viewing(String period) => _('Viendo $period', 'Showing $period');
+  String byCategoryIn(String m) => _('Por categoría en $m', 'By category in $m');
+  String get wholePeriod => _('Todo el periodo', 'Whole period');
+  String get thisMonth_ => _('Ese mes', 'That month');
+  String get vsAverage => _('Frente a la media', 'Vs. average');
+  String get ofTotal => _('Del total', 'Of the total');
+  String savingsRateOf(String m) => _('Has ahorrado en $m', 'Saved in $m');
   String get highestMonth => _('Mes más alto', 'Highest month');
   String get byCategoryAverage => _('Media mensual por categoría', 'Monthly average by category');
   String get monthShort => _('mes', 'mo');
@@ -1024,6 +1031,10 @@ class S {
       : n == 1
           ? switch (f) { 'day' => everyDay, 'week' => everyWeek, 'year' => everyYear, _ => everyMonth }
           : every(n, unitName(f, n));
+  String get allDay => _('Todo el día', 'All day');
+  String get allDaySub => _('Te avisa a la hora de los avisos de ese día', 'Reminds you at the usual reminder time that day');
+  String get atTime => _('A una hora', 'At a time');
+  String get planTimeQ => _('¿A qué hora?', 'At what time?');
   String get onceOnly => _('Una sola vez', 'Just once');
   String get onceOnlySub => _('Planificado: te avisa a su hora y espera a que lo confirmes (por si cambia el importe)',
       'Planned: reminds you at its time and waits for you to confirm it (in case the amount changes)');
@@ -1136,8 +1147,8 @@ class S {
   String get rTransactions => _('Transacciones', 'Transactions');
   String get rScheduled => _('Transacciones programadas', 'Scheduled transactions');
   String get rComparison => _('Comparación de ingresos/gastos', 'Income/expense comparison');
-  String get start => _('Comienzo', 'Start');
-  String get end => _('Fin', 'End');
+  String get start => _('Desde', 'From');
+  String get end => _('Hasta', 'To');
   String get pThisMonth => _('Este mes', 'This month');
   String get pLastMonth => _('Mes anterior', 'Last month');
   String get pThisQuarter => _('Este trimestre', 'This quarter');

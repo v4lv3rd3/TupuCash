@@ -72,6 +72,25 @@ void main() {
     return all!.where((b) => Debts.isDebt(b.account)).toList();
   }
 
+  testWidgets('con fecha futura queda planificado («Una sola vez», pendiente de confirmar); sin hora, de todo el día', (tester) async {
+    await start(tester);
+    final day = DateTime.now().add(const Duration(days: 11));
+    final ctx = tester.element(find.byType(Scaffold).first);
+    // ignore: unawaited_futures
+    QuickEntryPage.open(ctx, date: day);
+    await settle(tester);
+    await tap(tester, find.text('Comida'));
+    if (find.text('Todo Comida').evaluate().isNotEmpty) await tap(tester, find.text('Todo Comida'));
+    await type(tester, '13');
+    expect(find.textContaining('Todo el día'), findsWidgets, reason: 'el día futuro enseña la hora (o todo el día)');
+    await tap(tester, find.textContaining('Guardar gasto'));
+    final scs = (await tester.runAsync(() => db.select(db.schedules).get()))!;
+    expect(scs.map((x) => (x.freq, x.autoPost, x.time)), [('once', false, null)]);
+    final key = '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+    final txns = (await tester.runAsync(() => (db.select(db.txns)..where((t) => t.scheduleId.equals(scs.single.id))).get()))!;
+    expect(txns.map((t) => (t.date, t.status)), [(key, 'planned')]);
+  });
+
   testWidgets('deuda desde la entrada rápida: persona nueva, le presto, y luego me devuelve parte', (tester) async {
     await start(tester);
     await tap(tester, find.byTooltip('Apuntar movimiento'));

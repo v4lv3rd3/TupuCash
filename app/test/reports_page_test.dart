@@ -67,7 +67,16 @@ void main() {
     final label = months[(DateTime(now.year, now.month - 2).month) - 1];
     await tester.tap(find.text(label).first);
     await settle();
-    expect(find.text('60 %').evaluate().length, before + 1, reason: 'se ve el valor de la barra elegida');
+    expect(find.text('60 %').evaluate().length, greaterThan(before), reason: 'se ve el valor de la barra elegida');
+    // Lo de arriba pasa a ser de ese mes, y «Todo el periodo» vuelve.
+    expect(find.textContaining('Has ahorrado en $label'), findsOneWidget);
+    expect(find.textContaining('600,00'), findsWidgets, reason: 'ahorró 600 € de 1.000 € ese mes');
+    if (const bool.fromEnvironment('SHOTS')) {
+      await expectLater(find.byType(Scaffold).last, matchesGoldenFile('/nobackup/tmp/shots-inf/ahorro-mes.png'));
+    }
+    await tester.tap(find.text('Todo el periodo'));
+    await settle();
+    expect(find.text('Has ahorrado de tus ingresos'), findsOneWidget);
     if (const bool.fromEnvironment('SHOTS')) {
       await expectLater(find.byType(Scaffold).last, matchesGoldenFile('/nobackup/tmp/shots-inf/ahorro-azul.png'));
     }

@@ -569,36 +569,51 @@ class _ReportPageState extends ConsumerState<ReportPage> {
                 onSelected: (_) => setState(() => trendCat = id),
               ),
             );
+        final names = [for (final m in months) _monthLabel(s, m.month, year: true)];
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [catChip(null, s.allExpenses), for (final e in roots) catChip(e.key, cats[e.key]!.name)]),
           ),
           const SizedBox(height: 12),
-          Panel(
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: SelectableBars(
-              items: [for (var i = 0; i < months.length; i++) (_barMonth(s, months[i].month, months.length), values[i] / 100)],
-              initial: maxI,
-              upColor: accentColor,
-              valueLabel: (v) => axisLabel(v, locale),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _Stats([(s.monthlyAverage, fmt(avg)), (s.total, fmt(total)), (s.highestMonth, '${_monthLabel(s, months[maxI].month)} · ${fmt(values[maxI])}')]),
-          SectionLabel(s.byCategoryAverage),
-          Panel(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(children: [
-              for (final e in roots)
-                ListTile(
-                  dense: true,
-                  selected: selected == e.key,
-                  onTap: () => setState(() => trendCat = e.key),
-                  title: Text(cats[e.key]!.name, style: T.tx(14, FontWeight.w600, T.text)),
-                  trailing: Text('${fmt((e.value / months.length).round())}/${s.monthShort}', style: T.tx(13, FontWeight.w700, T.textDim)),
+          _BarReport(
+            items: [for (var i = 0; i < months.length; i++) (_barMonth(s, months[i].month, months.length), values[i] / 100)],
+            initial: maxI,
+            upColor: accentColor,
+            valueLabel: (v) => axisLabel(v, locale),
+            names: names,
+            above: (_) => const SizedBox.shrink(),
+            below: (p) {
+              // Todo el periodo: la media por categoría; un mes elegido: lo de ese mes.
+              final rows = p == null
+                  ? [for (final e in roots) (e.key, (e.value / months.length).round())]
+                  : ([for (final e in months[p].expenseByRoot.entries) if (e.value > 0 && cats[e.key] != null) (e.key, e.value)]
+                    ..sort((a, b) => b.$2.compareTo(a.$2)));
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const SizedBox(height: 12),
+                p == null
+                    ? _Stats([(s.monthlyAverage, fmt(avg)), (s.total, fmt(total)), (s.highestMonth, '${_monthLabel(s, months[maxI].month)} · ${fmt(values[maxI])}')])
+                    : _Stats([
+                        (s.thisMonth_, fmt(values[p])),
+                        (s.vsAverage, Money.format(values[p] - avg, base, locale: locale, signed: true)),
+                        (s.ofTotal, total == 0 ? '—' : '${(values[p] * 100 / total).round()} %'),
+                      ]),
+                SectionLabel(p == null ? s.byCategoryAverage : s.byCategoryIn(names[p])),
+                Panel(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(children: [
+                    for (final (id, v) in rows)
+                      ListTile(
+                        dense: true,
+                        selected: selected == id,
+                        onTap: () => setState(() => trendCat = id),
+                        title: Text(cats[id]!.name, style: T.tx(14, FontWeight.w600, T.text)),
+                        trailing: Text(p == null ? '${fmt(v)}/${s.monthShort}' : fmt(v), style: T.tx(13, FontWeight.w700, T.textDim)),
+                      ),
+                  ]),
                 ),
-            ]),
+              ]);
+            },
           ),
         ]);
 
@@ -610,36 +625,40 @@ class _ReportPageState extends ConsumerState<ReportPage> {
         final rated = months.where((m) => m.savingsRate != null).toList();
         final best = rated.isEmpty ? null : rated.reduce((a, b) => a.savingsRate! >= b.savingsRate! ? a : b);
         final worst = rated.isEmpty ? null : rated.reduce((a, b) => a.savingsRate! <= b.savingsRate! ? a : b);
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Panel(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s.savingsRateOfPeriod, style: T.tx(13, FontWeight.w500, T.textDim)),
-              Text(inc <= 0 ? '—' : pct((inc - exp) / inc), style: T.tx(32, FontWeight.w800, inc - exp >= 0 ? T.income : T.expense)),
-              Text(s.savedOf(fmt(inc - exp), fmt(inc)), style: T.tx(13, FontWeight.w600, T.textDim)),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          Panel(
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: SelectableBars(
-              items: [for (final m in months) (_barMonth(s, m.month, months.length), ((m.savingsRate ?? 0) * 100).clamp(-200, 100).toDouble())],
-              initial: months.length - 1,
-              upColor: accentColor, // con el color de acento (no es ingreso ni gasto)
-              valueLabel: (v) => '${v.round()} %',
+        final names = [for (final m in months) _monthLabel(s, m.month, year: true)];
+        return _BarReport(
+          items: [for (final m in months) (_barMonth(s, m.month, months.length), ((m.savingsRate ?? 0) * 100).clamp(-200, 100).toDouble())],
+          initial: months.length - 1,
+          upColor: accentColor, // con el color de acento (no es ingreso ni gasto)
+          valueLabel: (v) => '${v.round()} %',
+          names: names,
+          above: (p) {
+            final i = p == null ? inc : months[p].income, e = p == null ? exp : months[p].expense;
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Panel(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p == null ? s.savingsRateOfPeriod : s.savingsRateOf(names[p]), style: T.tx(13, FontWeight.w500, T.textDim)),
+                  Text(i <= 0 ? '—' : pct((i - e) / i), style: T.tx(32, FontWeight.w800, i - e >= 0 ? T.income : T.expense)),
+                  Text(s.savedOf(fmt(i - e), fmt(i)), style: T.tx(13, FontWeight.w600, T.textDim)),
+                ]),
+              ),
+              const SizedBox(height: 12),
+            ]);
+          },
+          below: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 12),
+            if (best != null && worst != null)
+              _Stats([(s.bestMonth, '${_monthLabel(s, best.month)} · ${pct(best.savingsRate!)}'), (s.worstMonth, '${_monthLabel(s, worst.month)} · ${pct(worst.savingsRate!)}')]),
+            const SizedBox(height: 8),
+            _MonthTable(
+              headers: [s.income, s.expenses, s.rate],
+              rows: [
+                for (final m in months.reversed)
+                  (_monthLabel(s, m.month, year: true), [fmt(m.income), fmt(m.expense), m.savingsRate == null ? '—' : pct(m.savingsRate!)], m.net >= 0),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          if (best != null && worst != null)
-            _Stats([(s.bestMonth, '${_monthLabel(s, best.month)} · ${pct(best.savingsRate!)}'), (s.worstMonth, '${_monthLabel(s, worst.month)} · ${pct(worst.savingsRate!)}')]),
-          const SizedBox(height: 8),
-          _MonthTable(
-            headers: [s.income, s.expenses, s.rate],
-            rows: [
-              for (final m in months.reversed)
-                (_monthLabel(s, m.month, year: true), [fmt(m.income), fmt(m.expense), m.savingsRate == null ? '—' : pct(m.savingsRate!)], m.net >= 0),
-            ],
-          ),
-        ]);
+          ]),
+        );
 
       case ReportType.cashFlow:
         final which = allAccounts.where((a) => a.group == 'available' && (filtered == null || filtered.contains(a.id))).toList();
@@ -666,23 +685,26 @@ class _ReportPageState extends ConsumerState<ReportPage> {
         final flow = await rr.cashFlow(jarId, period, which);
         final tin = flow.fold(0, (a, f) => a + f.$2), tout = flow.fold(0, (a, f) => a + f.$3);
         if (tin == 0 && tout == 0) return empty();
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _Stats([(s.inflows, fmt(tin)), (s.outflows, fmt(tout)), (s.netLabel, fmt(tin - tout))]),
-          const SizedBox(height: 12),
-          Panel(
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: SelectableBars(
-              items: [for (final f in flow) (_barMonth(s, f.$1, flow.length), (f.$2 - f.$3) / 100)],
-              initial: flow.length - 1,
-              valueLabel: (v) => '${v >= 0 ? '+' : '−'}${axisLabel(v.abs(), locale)}',
+        return _BarReport(
+          items: [for (final f in flow) (_barMonth(s, f.$1, flow.length), (f.$2 - f.$3) / 100)],
+          initial: flow.length - 1,
+          valueLabel: (v) => '${v >= 0 ? '+' : '−'}${axisLabel(v.abs(), locale)}',
+          names: [for (final f in flow) _monthLabel(s, f.$1, year: true)],
+          above: (p) {
+            final i = p == null ? tin : flow[p].$2, o = p == null ? tout : flow[p].$3;
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _Stats([(s.inflows, fmt(i)), (s.outflows, fmt(o)), (s.netLabel, fmt(i - o))]),
+              const SizedBox(height: 12),
+            ]);
+          },
+          below: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 12),
+            _MonthTable(
+              headers: [s.inflows, s.outflows, s.netLabel],
+              rows: [for (final f in flow.reversed) (_monthLabel(s, f.$1, year: true), [fmt(f.$2), fmt(f.$3), fmt(f.$2 - f.$3)], f.$2 >= f.$3)],
             ),
-          ),
-          const SizedBox(height: 12),
-          _MonthTable(
-            headers: [s.inflows, s.outflows, s.netLabel],
-            rows: [for (final f in flow.reversed) (_monthLabel(s, f.$1, year: true), [fmt(f.$2), fmt(f.$3), fmt(f.$2 - f.$3)], f.$2 >= f.$3)],
-          ),
-        ]);
+          ]),
+        );
 
       case ReportType.fixedVariable:
         final months = await rr.monthly(jarId, period, accountIds: filtered);
@@ -701,37 +723,40 @@ class _ReportPageState extends ConsumerState<ReportPage> {
         final committed = commitments.fold(0, (a, c) => a + c.$2);
         if (exp == 0 && commitments.isEmpty) return empty();
         final cats = {for (final c in ref.read(categoriesProvider).value ?? const <Category>[]) c.id: c.name};
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _Stats([
-            (s.fixedExpenses, '${fmt(fixed)}${exp > 0 ? ' · ${(fixed * 100 / exp).round()} %' : ''}'),
-            (s.variableExpenses, fmt(exp - fixed)),
-          ]),
-          const SizedBox(height: 12),
-          Panel(
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: SelectableBars(
-              items: [for (final m in months) (_barMonth(s, m.month, months.length), m.fixedExpense / 100)],
-              initial: months.length - 1,
-              upColor: T.warning,
-              valueLabel: (v) => axisLabel(v, locale),
+        return _BarReport(
+          items: [for (final m in months) (_barMonth(s, m.month, months.length), m.fixedExpense / 100)],
+          initial: months.length - 1,
+          upColor: T.warning,
+          valueLabel: (v) => axisLabel(v, locale),
+          names: [for (final m in months) _monthLabel(s, m.month, year: true)],
+          above: (p) {
+            final e = p == null ? exp : months[p].expense, f = p == null ? fixed : months[p].fixedExpense;
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _Stats([
+                (s.fixedExpenses, '${fmt(f)}${e > 0 ? ' · ${(f * 100 / e).round()} %' : ''}'),
+                (s.variableExpenses, fmt(e - f)),
+              ]),
+              const SizedBox(height: 12),
+            ]);
+          },
+          below: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 4),
+            Text(s.fixedBarsHint, textAlign: TextAlign.center, style: T.tx(12, FontWeight.w500, T.textDim)),
+            SectionLabel(s.monthlyCommitments(fmt(committed))),
+            Panel(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(children: [
+                for (final (x, m) in commitments)
+                  ListTile(
+                    dense: true,
+                    title: Text(x.note.isNotEmpty ? x.note : (cats[x.categoryId] ?? s.expenseOne), style: T.tx(14, FontWeight.w600, T.text)),
+                    subtitle: Text('${Money.format(x.amountMinor, base, locale: locale)} · ${s.freqLabel(x.freq, x.interval)}', style: T.tx(12, FontWeight.w500, T.textDim)),
+                    trailing: Text('${fmt(m)}/${s.monthShort}', style: T.tx(13, FontWeight.w700, T.text)),
+                  ),
+              ]),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(s.fixedBarsHint, textAlign: TextAlign.center, style: T.tx(12, FontWeight.w500, T.textDim)),
-          SectionLabel(s.monthlyCommitments(fmt(committed))),
-          Panel(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(children: [
-              for (final (x, m) in commitments)
-                ListTile(
-                  dense: true,
-                  title: Text(x.note.isNotEmpty ? x.note : (cats[x.categoryId] ?? s.expenseOne), style: T.tx(14, FontWeight.w600, T.text)),
-                  subtitle: Text('${Money.format(x.amountMinor, base, locale: locale)} · ${s.freqLabel(x.freq, x.interval)}', style: T.tx(12, FontWeight.w500, T.textDim)),
-                  trailing: Text('${fmt(m)}/${s.monthShort}', style: T.tx(13, FontWeight.w700, T.text)),
-                ),
-            ]),
-          ),
-        ]);
+          ]),
+        );
 
       case ReportType.investments:
         final inv = allAccounts.where(isInvestLike).toList();
@@ -779,36 +804,48 @@ class _ReportPageState extends ConsumerState<ReportPage> {
         ]);
 
       case ReportType.interest:
-        final (months, byAcc) = await rr.interest(jarId, period);
+        final (months, byAcc, byMonthAcc) = await rr.interestDetail(jarId, period);
         final total = months.fold(0, (a, m) => a + m.$2);
         if (total == 0) return empty();
         final names = {for (final a in allAccounts) a.id: a.name};
         final avg = total / months.length;
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _Stats([(s.total, fmt(total)), (s.monthlyAverage, fmt(avg.round())), (s.perYearAtThisPace, fmt((avg * 12).round()))]),
-          const SizedBox(height: 12),
-          Panel(
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-            child: SelectableBars(
-              items: [for (final m in months) (_barMonth(s, m.$1, months.length), m.$2 / 100)],
-              initial: months.length - 1,
-              upColor: accentColor, // con el color de acento
-              valueLabel: (v) => axisLabel(v, locale),
-            ),
-          ),
-          SectionLabel(s.byAccount),
-          Panel(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(children: [
-              for (final e in (byAcc.entries.toList()..sort((a, b) => b.value.compareTo(a.value))))
-                ListTile(
-                  dense: true,
-                  title: Text(names[e.key] ?? '—', style: T.tx(14, FontWeight.w600, T.text)),
-                  trailing: Text(fmt(e.value), style: T.tx(14, FontWeight.w700, T.income)),
-                ),
-            ]),
-          ),
-        ]);
+        final labels = [for (final m in months) _monthLabel(s, m.$1, year: true)];
+        String key(DateTime m) => '${m.year.toString().padLeft(4, '0')}-${m.month.toString().padLeft(2, '0')}';
+        return _BarReport(
+          items: [for (final m in months) (_barMonth(s, m.$1, months.length), m.$2 / 100)],
+          initial: months.length - 1,
+          upColor: accentColor, // con el color de acento
+          valueLabel: (v) => axisLabel(v, locale),
+          names: labels,
+          above: (p) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            p == null
+                ? _Stats([(s.total, fmt(total)), (s.monthlyAverage, fmt(avg.round())), (s.perYearAtThisPace, fmt((avg * 12).round()))])
+                : _Stats([
+                    (s.thisMonth_, fmt(months[p].$2)),
+                    (s.vsAverage, Money.format(months[p].$2 - avg.round(), base, locale: locale, signed: true)),
+                    (s.perYearAtThisPace, fmt(months[p].$2 * 12)),
+                  ]),
+            const SizedBox(height: 12),
+          ]),
+          below: (p) {
+            final acc = p == null ? byAcc : (byMonthAcc[key(months[p].$1)] ?? const <String, int>{});
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SectionLabel(s.byAccount),
+              Panel(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(children: [
+                  for (final e in (acc.entries.toList()..sort((a, b) => b.value.compareTo(a.value))))
+                    ListTile(
+                      dense: true,
+                      title: Text(names[e.key] ?? '—', style: T.tx(14, FontWeight.w600, T.text)),
+                      trailing: Text(fmt(e.value), style: T.tx(14, FontWeight.w700, T.income)),
+                    ),
+                  if (acc.isEmpty) ListTile(dense: true, title: Text(s.noData, style: T.tx(13, FontWeight.w500, T.textDim))),
+                ]),
+              ),
+            ]);
+          },
+        );
 
       case ReportType.debt:
         final cards = allAccounts.where((a) => (a.group == 'credit_card' || a.group == 'liability') && !Debts.isDebt(a)).toList();
@@ -972,6 +1009,61 @@ String _monthLabel(S s, DateTime m, {bool year = false}) {
   return year ? '$l ${m.year % 100}' : l;
 }
 
+/// Un informe de barras en el que se puede elegir una barra (un mes): lo de arriba y lo de debajo pasan a ser de ese
+/// mes, con «Viendo nov 26 · Todo el periodo» para volver. Sin elegir, todo el periodo (y se marca la barra [initial]).
+class _BarReport extends StatefulWidget {
+  final List<(String, double)> items;
+  final int initial;
+  final Color? upColor;
+  final String Function(double) valueLabel;
+
+  /// Nombre de cada barra con su año («nov 26»), para el aviso de qué se está viendo.
+  final List<String> names;
+  final Widget Function(int? picked) above;
+  final Widget Function(int? picked) below;
+  const _BarReport(
+      {required this.items, required this.initial, this.upColor, required this.valueLabel, required this.names, required this.above, required this.below});
+
+  @override
+  State<_BarReport> createState() => _BarReportState();
+}
+
+class _BarReportState extends State<_BarReport> {
+  int? picked;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final p = picked != null && picked! < widget.items.length ? picked : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      widget.above(p),
+      Panel(
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+        child: BalanceBars(
+          items: widget.items,
+          selected: p ?? widget.initial,
+          onTap: (i) => setState(() => picked = i),
+          upColor: widget.upColor,
+          valueLabel: widget.valueLabel,
+        ),
+      ),
+      if (p != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+            Text(s.viewing(widget.names[p]), style: T.tx(13, FontWeight.w700, T.text)),
+            TextButton.icon(
+              onPressed: () => setState(() => picked = null),
+              icon: const Icon(Icons.close_rounded, size: 16),
+              label: Text(s.wholePeriod),
+            ),
+          ]),
+        ),
+      widget.below(p),
+    ]);
+  }
+}
+
 /// Fila de cifras clave (2 o 3) en un panel.
 class _Stats extends StatelessWidget {
   final List<(String, String)> items;
@@ -1017,7 +1109,14 @@ class _MonthTable extends StatelessWidget {
               color: i.isEven ? T.surf2 : T.surf1,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               child: Row(children: [
-                Expanded(child: Text(rows[i].$1, style: T.tx(13, FontWeight.w700, T.text))),
+                // «dic 26» en una línea (con letra grande no se parte: se reduce lo justo).
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(rows[i].$1, maxLines: 1, softWrap: false, style: T.tx(13, FontWeight.w700, T.text)),
+                  ),
+                ),
                 for (var j = 0; j < rows[i].$2.length; j++)
                   SizedBox(
                     width: 92,
@@ -1098,7 +1197,12 @@ class _PeriodBar extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(label, style: T.tx(12, FontWeight.w600, T.textDim)),
+                  // Sin partir «Comienzo» por la mitad con letra grande: una línea que se reduce si no cabe.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(label, maxLines: 1, softWrap: false, style: T.tx(12, FontWeight.w600, T.textDim)),
+                  ),
                   // Una sola línea en los dos recuadros (antes «31 dic 2026» se partía y quedaban de distinta altura).
                   FittedBox(
                     fit: BoxFit.scaleDown,

@@ -247,6 +247,12 @@ class ReportsRepo {
   /// Intereses y rendimientos cobrados: los de las cuentas remuneradas (`yield`) y los ingresos en categorías de
   /// intereses, rendimientos, dividendos, staking o cashback. Por mes y por cuenta.
   Future<(List<(DateTime, int)>, Map<String, int>)> interest(String jarId, Period p) async {
+    final (months, byAccount, _) = await interestDetail(jarId, p);
+    return (months, byAccount);
+  }
+
+  /// Lo mismo que [interest], y además cada mes por cuenta («yyyy-MM» → cuenta → importe), para ver un mes elegido.
+  Future<(List<(DateTime, int)>, Map<String, int>, Map<String, Map<String, int>>)> interestDetail(String jarId, Period p) async {
     final views = await txns(jarId, p);
     final cats = {for (final c in await (db.select(db.categories)..where((c) => c.jarId.equals(jarId))).get()) c.id: c};
     final named = RegExp(r'inter[eé]s|rendimiento|dividend|interest|yield|staking|cashback', caseSensitive: false);
@@ -254,6 +260,7 @@ class ReportsRepo {
         c != null && c.kind == 'income' && (named.hasMatch(c.name) || (c.parentId != null && named.hasMatch(cats[c.parentId]?.name ?? '')));
     final byMonth = {for (final m in monthsOf(p)) _mk(m): 0};
     final byAccount = <String, int>{};
+    final byMonthAccount = <String, Map<String, int>>{};
     for (final v in views) {
       final catLines = v.lines.where((l) => l.categoryId != null && (v.txn.kind == 'yield' || isInterest(cats[l.categoryId])));
       final amount = catLines.fold(0, (a, l) => a - l.baseMinor);
@@ -261,9 +268,13 @@ class ReportsRepo {
       final k = v.txn.date.substring(0, 7);
       if (byMonth.containsKey(k)) byMonth[k] = byMonth[k]! + amount;
       final acc = v.lines.where((l) => l.accountId != null).firstOrNull?.accountId;
-      if (acc != null) byAccount[acc] = (byAccount[acc] ?? 0) + amount;
+      if (acc != null) {
+        byAccount[acc] = (byAccount[acc] ?? 0) + amount;
+        final mm = byMonthAccount[k] ??= {};
+        mm[acc] = (mm[acc] ?? 0) + amount;
+      }
     }
-    return ([for (final m in monthsOf(p)) (m, byMonth[_mk(m)]!)], byAccount);
+    return ([for (final m in monthsOf(p)) (m, byMonth[_mk(m)]!)], byAccount, byMonthAccount);
   }
 
   /// Una cuenta de inversión a fecha [upTo]: lo que vale, lo aportado (neto) y la rentabilidad anualizada aproximada
