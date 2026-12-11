@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.15**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.16**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base). Desde la 0.9.12 sirve también el **cliente web** (la app
 > en el navegador del ordenador o del iPhone).
@@ -16,8 +16,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.15-linux-x64.tar.gz
-   cd tupucash-server-0.9.15-linux-x64
+   tar xzf tupucash-server-0.9.16-linux-x64.tar.gz
+   cd tupucash-server-0.9.16-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -239,6 +239,9 @@ recuperada se vuelve a subir desde él.
 - Actualizar desde el panel: solo versiones firmadas con la clave del proyecto (ECDSA P-256 sobre `SHA256SUMS.txt`),
   comprobadas por un servicio aparte; nunca a una versión anterior. Comprobar si hay versión nueva consulta la lista
   pública de versiones de GitHub una vez al día, sin enviar nada tuyo (se puede desactivar).
+- Inflación: si alguna app la usa (Ajustes → Inflación, «Mi servidor» o «Automático»), el servidor pide al INE la serie
+  pública del IPC cuando toca (unas pocas veces al mes como mucho) y la guarda en `inflation.json`; no envía nada tuyo.
+  Si ninguna app la pide, el servidor no habla con el INE.
 - Cada dispositivo tiene su propia sesión; en el servidor solo se guarda la huella (SHA-256) de cada token.
 - Cada usuario solo ve sus huchas (y las que le comparten, con el rol que le den) y sus ajustes.
 - Panel de administración en otro puerto, solo para administradores y por defecto solo desde la red de casa; sesión en

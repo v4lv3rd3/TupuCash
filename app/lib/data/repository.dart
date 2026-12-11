@@ -1180,6 +1180,8 @@ class Repository {
   Future<Map<String, String>> readPrefs() async =>
       {for (final p in await db.select(db.prefs).get()) p.key: p.value};
 
+  Future<void> deletePref(String key) => (db.delete(db.prefs)..where((p) => p.key.equals(key))).go();
+
   Future<void> setPref(String key, String value) =>
       db.into(db.prefs).insertOnConflictUpdate(PrefsCompanion.insert(key: key, value: value));
 }

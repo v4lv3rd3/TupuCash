@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -12,6 +13,7 @@ import '../data/budget.dart' show BudgetKind;
 import '../data/db.dart';
 import '../data/debts.dart';
 import '../data/exporters.dart';
+import '../data/inflation.dart';
 import '../data/reports.dart';
 import '../data/repository.dart';
 import '../l10n/strings.dart';
@@ -20,6 +22,7 @@ import '../state/providers.dart';
 import 'budget.dart' show barLabel;
 import 'charts.dart';
 import 'fund.dart' show isInvestLike;
+import 'inflation_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'guide.dart';
@@ -34,6 +37,7 @@ enum ReportType {
   fixedVariable,
   assetsLiabilities,
   netWorth,
+  inflation,
   investments,
   interest,
   debt,
@@ -53,6 +57,7 @@ extension ReportTypeX on ReportType {
         ReportType.fixedVariable => s.rFixedVariable,
         ReportType.assetsLiabilities => s.rAssetsLiabilities,
         ReportType.netWorth => s.rNetWorth,
+        ReportType.inflation => s.rInflation,
         ReportType.investments => s.rInvestments,
         ReportType.interest => s.rInterest,
         ReportType.debt => s.rDebt,
@@ -70,6 +75,7 @@ extension ReportTypeX on ReportType {
         ReportType.fixedVariable => Icons.push_pin_rounded,
         ReportType.assetsLiabilities => Icons.balance_rounded,
         ReportType.netWorth => Icons.area_chart_rounded,
+        ReportType.inflation => Icons.show_chart_rounded,
         ReportType.investments => Icons.trending_up_rounded,
         ReportType.interest => Icons.percent_rounded,
         ReportType.debt => Icons.credit_score_rounded,
@@ -87,7 +93,11 @@ extension ReportTypeX on ReportType {
         ReportType.categoryTrend,
         ReportType.savingsRate,
         ReportType.fixedVariable,
+        ReportType.inflation,
       }.contains(this);
+
+  /// Informes que no dependen del periodo (se ven enteros, desde el principio).
+  bool get wholeHistory => this == ReportType.inflation;
   bool get hasExport => this == ReportType.transactions || this == ReportType.scheduled;
 
   /// Informes que se ven por meses: el periodo se ajusta a meses completos.
@@ -111,7 +121,7 @@ extension ReportTypeX on ReportType {
 List<(String, List<ReportType>)> reportGroups(S s) => [
       (s.rgSpending, const [ReportType.incomeExpense, ReportType.categoryTrend, ReportType.comparison, ReportType.fixedVariable, ReportType.transactions]),
       (s.rgSaving, const [ReportType.savingsRate, ReportType.cashFlow, ReportType.projected, ReportType.scheduled]),
-      (s.rgWealth, const [ReportType.assetsLiabilities, ReportType.netWorth]),
+      (s.rgWealth, const [ReportType.assetsLiabilities, ReportType.netWorth, ReportType.inflation]),
       (s.rgInvest, const [ReportType.investments, ReportType.interest]),
       (s.rgDebts, const [ReportType.debt, ReportType.personalDebts]),
     ];
@@ -198,6 +208,7 @@ class _ReportPageState extends ConsumerState<ReportPage> {
   bool alt = false;
   List<TxnView> lastTxns = const [];
   String? trendCat; // evolución por categoría: categoría raíz elegida (null = todos los gastos)
+  bool inflAll = false; // informe de inflación: todas las cuentas (si no, ahorro e inversión)
 
   ReportsRepo get rr => ReportsRepo(ref.read(repositoryProvider));
   String get jarId => ref.read(currentJarIdProvider);
@@ -336,11 +347,15 @@ class _ReportPageState extends ConsumerState<ReportPage> {
         ],
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
-        _PeriodBar(period: period, onStart: () => _pickDate(true), onEnd: () => _pickDate(false), onMore: _pickPreset,
-            onPrev: () => setState(() => period = period.shift(-1)), onNext: () => setState(() => period = period.shift(1))),
-        const SizedBox(height: 14),
+        if (!t.wholeHistory) ...[
+          _PeriodBar(period: period, onStart: () => _pickDate(true), onEnd: () => _pickDate(false), onMore: _pickPreset,
+              onPrev: () => setState(() => period = period.shift(-1)), onNext: () => setState(() => period = period.shift(1))),
+          const SizedBox(height: 14),
+        ],
         FutureBuilder<Widget>(
-          key: ValueKey('${t.name}|${period.fromKey}|${period.toKey}|$accounts|$alt|$trendCat|${ref.watch(accountsProvider).value?.length}'),
+          key: ValueKey('${t.name}|${period.fromKey}|${period.toKey}|$accounts|$alt|$trendCat|$inflAll|'
+              '${t == ReportType.inflation ? '${ref.watch(inflationProvider.select((x) => (x.enabled, x.series.latest, x.futurePct)))}' : ''}|'
+              '${ref.watch(accountsProvider).value?.length}'),
           future: _content(context),
           builder: (ctx, snap) => snap.hasData
               ? snap.data!
@@ -847,6 +862,66 @@ class _ReportPageState extends ConsumerState<ReportPage> {
           },
         );
 
+      case ReportType.inflation:
+        final infl = ref.read(inflationProvider);
+        if (!infl.enabled) {
+          return Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(children: [
+              Text(s.inflReportOff, textAlign: TextAlign.center, style: T.tx(14, FontWeight.w500, T.textDim)),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => const InflationPage())),
+                child: Text(s.inflTitle),
+              ),
+            ]),
+          );
+        }
+        final Set<String> ids;
+        if (filtered != null) {
+          ids = filtered;
+        } else if (inflAll) {
+          ids = {
+            for (final a in allAccounts)
+              if (a.group != 'credit_card' && a.group != 'liability' && a.subtype != 'receivable' && a.subtype != 'payable') a.id,
+          };
+        } else {
+          final remunerated = await rr.remuneratedAccountIds(jarId);
+          ids = {
+            for (final a in allAccounts)
+              if (remunerated.contains(a.id) || a.group == 'investment' || a.group == 'crypto' || a.subtype == 'investment') a.id,
+          };
+        }
+        final years = await rr.inflationYears(jarId, ids, infl.series, infl.futurePct, base: base, rates: ref.read(ratesProvider));
+        if (!context.mounted) return empty();
+        final scope = Wrap(spacing: 8, runSpacing: 8, children: [
+          ChoiceChip(
+            label: Text(s.inflScopeSavings),
+            selected: filtered == null && !inflAll,
+            onSelected: (_) => setState(() => (inflAll = false, accounts = {})),
+          ),
+          ChoiceChip(
+            label: Text(s.inflScopeAll),
+            selected: filtered == null && inflAll,
+            onSelected: (_) => setState(() => (inflAll = true, accounts = {})),
+          ),
+          ChoiceChip(label: Text(s.inflScopePick), selected: filtered != null, onSelected: (_) => _filter()),
+        ]);
+        if (ids.isEmpty || years.isEmpty) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            scope,
+            if (ids.isEmpty)
+              Padding(padding: const EdgeInsets.all(32), child: Text(s.inflNoAccounts, textAlign: TextAlign.center, style: T.tx(14, FontWeight.w500, T.textDim)))
+            else
+              empty(),
+          ]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          scope,
+          const SizedBox(height: 12),
+          _InflationReport(years: years, fmt: fmt, accent: accentColor, valueLabel: compact),
+        ]);
+
       case ReportType.debt:
         final cards = allAccounts.where((a) => (a.group == 'credit_card' || a.group == 'liability') && !Debts.isDebt(a)).toList();
         final people = allAccounts.where((a) => a.subtype == 'payable').toList();
@@ -1060,6 +1135,98 @@ class _BarReportState extends State<_BarReport> {
           ]),
         ),
       widget.below(p),
+    ]);
+  }
+}
+
+/// Informe «Tu dinero frente a la inflación»: barras por año (lo metido y lo ganado, con la línea de lo que haría
+/// falta para no perder poder de compra); al elegir un año, sus cifras.
+class _InflationReport extends StatefulWidget {
+  final List<InflationYear> years;
+  final String Function(int) fmt;
+  final Color accent;
+  final String Function(double) valueLabel;
+  const _InflationReport({required this.years, required this.fmt, required this.accent, required this.valueLabel});
+
+  @override
+  State<_InflationReport> createState() => _InflationReportState();
+}
+
+class _InflationReportState extends State<_InflationReport> {
+  int? picked;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final ys = widget.years;
+    final p = picked != null && picked! < ys.length ? picked! : ys.length - 1;
+    final y = ys[p];
+    final gain = y.realGain;
+    String signed(int v) => '${v >= 0 ? '+' : '−'}${widget.fmt(v.abs())}';
+    Widget legend(Color c, String t, {bool line = false}) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: line ? 14 : 10, height: line ? 2 : 10, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(line ? 1 : 3))),
+          const SizedBox(width: 5),
+          Text(t, style: T.tx(11, FontWeight.w600, T.textDim)),
+        ]);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Panel(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(gain >= 0 ? s.inflBeat : s.inflLost, style: T.tx(13, FontWeight.w600, T.textDim)),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(signed(gain), style: T.tx(26, FontWeight.w800, gain >= 0 ? T.income : T.expense))),
+          const SizedBox(height: 4),
+          Text(s.inflExplain(widget.fmt(y.put), widget.fmt(y.value), widget.fmt(y.need)), style: T.tx(13, FontWeight.w500, T.textDim)),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      Panel(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(spacing: 12, runSpacing: 6, children: [
+            legend(T.textDim, s.inflPut),
+            legend(widget.accent, s.inflNominal),
+            legend(T.warning, s.inflNeed, line: true),
+          ]),
+          const SizedBox(height: 8),
+          StackedBars(
+            items: [
+              for (final x in ys)
+                ('${x.year}', [math.max(0, math.min(x.put, x.value)) / 100, math.max(0, x.value - x.put) / 100], x.need / 100),
+            ],
+            colors: [T.textDim, widget.accent],
+            markerColor: T.warning,
+            selected: p,
+            onTap: (i) => setState(() => picked = i),
+            valueLabel: widget.valueLabel,
+          ),
+        ]),
+      ),
+      const SizedBox(height: 8),
+      Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+        Text(s.viewing('${y.year}'), style: T.tx(13, FontWeight.w700, T.text)),
+        if (picked != null) TextButton(onPressed: () => setState(() => picked = null), child: Text(s.wholePeriod)),
+      ]),
+      Panel(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+        child: Column(children: [
+          for (final (label, value, color) in [
+            (s.inflPut, widget.fmt(y.put), T.text),
+            (s.inflValue, widget.fmt(y.value), widget.accent),
+            (s.inflNeed, widget.fmt(y.need), T.warning),
+            (s.inflNominal, signed(y.value - y.put), T.text),
+            (s.inflRealGain, signed(gain), gain >= 0 ? T.income : T.expense),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(children: [
+                Expanded(child: Text(label, style: T.tx(14, FontWeight.w500, T.textDim))),
+                Text(value, style: T.tx(14, FontWeight.w800, color)),
+              ]),
+            ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      Text(s.inflHow, style: T.tx(12, FontWeight.w500, T.textDim)),
     ]);
   }
 }

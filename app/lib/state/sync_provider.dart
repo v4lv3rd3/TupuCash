@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/debug_log.dart';
 import '../data/backup.dart';
+import '../data/inflation.dart';
 import '../sync/background.dart';
 import '../sync/error_report.dart';
 export '../sync/error_report.dart' show sendLogsPref, logsSentPref;
@@ -243,6 +244,8 @@ class SyncController extends Notifier<SyncStatus> {
       state = state.copyWith(running: false, lastSync: DateTime.now(), clearError: true, pending: pending);
       unawaited(_reportErrors(api, prefs));
       unawaited(refreshAccess(api));
+      // La inflación de tu servidor, si toca (como mucho unas pocas veces al mes).
+      unawaited(ref.read(inflationProvider.notifier).refresh());
       if (rep.lostJars.isNotEmpty) {
         DebugLog.add('sync', 'd=${session.node} huchas quitadas de aquí (sin acceso): ${rep.lostJars.length}');
         // Si era la única, se crea una hucha nueva vacía (la app siempre necesita una) y se abre.

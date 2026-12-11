@@ -7,6 +7,7 @@ import 'package:tupucash_core/tupucash_core.dart';
 
 import 'admin_api.dart' show IpAllow;
 import 'client_ip.dart';
+import 'inflation.dart';
 import 'static_site.dart';
 import 'auth.dart';
 import 'limits.dart';
@@ -38,6 +39,9 @@ class Api {
   bool get openRegistration => settings.registration;
 
   final ServerLog log;
+
+  /// La inflación para las apps (`GET /api/inflation`); null = no se ofrece.
+  final InflationService? inflation;
 
   /// Hasta cuánto por delante de la hora del servidor se acepta el reloj de un cambio. Un dispositivo con la fecha
   /// adelantada ganaría siempre a los demás; sus cambios se rechazan (`clock_ahead`) hasta que corrija la hora.
@@ -88,6 +92,7 @@ class Api {
       IpAllow? trustedProxies,
       this.maxRowsPerScope = 1000000,
       this.clientWebDir,
+      this.inflation,
       DateTime Function()? now})
       : limiter = limiter ?? LoginLimiter(),
         setupAllow = setupAllow ?? IpAllow.parse('private'),
@@ -111,6 +116,7 @@ class Api {
       ..post('/api/sync/push', _authed(_push))
       ..post('/api/sync/pull', _authed(_pull))
       ..post('/api/logs', _authed(_postLogs))
+      ..get('/api/inflation', _authed(_inflation))
       ..get('/api/jars/<jar>/members', (Request q, String jar) => _authed((q, s) => _members(q, s, jar))(q))
       ..post('/api/jars/<jar>/members', (Request q, String jar) => _authed((q, s) => _addMember(q, s, jar))(q))
       ..patch('/api/jars/<jar>/members/<user>',
@@ -395,6 +401,13 @@ class Api {
             {'id': j.jarId, 'role': j.role, 'members': [for (final m in store.membersOf(j.jarId)) _memberJson(m)]},
         ],
       });
+
+  /// La serie del IPC (la pide el servidor al INE si toca). 503 si aún no hay.
+  Future<Response> _inflation(Request q, _Session s) async {
+    final series = await inflation?.get();
+    if (series == null) return _json({'error': 'unavailable'}, 503);
+    return _json({'series': series.toJson()});
+  }
 
   // ───────────── Huchas compartidas ─────────────
 

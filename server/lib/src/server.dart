@@ -6,6 +6,7 @@ import 'admin_api.dart';
 import 'api.dart';
 import 'backup.dart';
 import 'config.dart';
+import 'inflation.dart';
 import 'log.dart';
 import 'settings.dart';
 import 'store.dart';
@@ -29,7 +30,8 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
       log: log,
       setupAllow: IpAllow.parse(ServerConfig.env('SETUP_ALLOW') ?? 'private'),
       trustedProxies: proxies,
-      clientWebDir: cfg.clientWebDir ?? _bundledWeb('client'));
+      clientWebDir: cfg.clientWebDir ?? _bundledWeb('client'),
+      inflation: InflationService(dataDir: cfg.dataDir));
   final material = switch (cfg.tls) {
     TlsMode.selfSigned => loadOrCreateSelfSigned(cfg.dataDir, names: cfg.tlsNames),
     TlsMode.files => loadFiles(cfg.certFile ?? (throw ArgumentError('Falta --cert')), cfg.keyFile ?? (throw ArgumentError('Falta --key'))),

@@ -310,6 +310,108 @@ class BalanceBars extends StatelessWidget {
   }
 }
 
+/// Barras apiladas (de abajo arriba, una parte por color) con una marca opcional por barra (una línea fina: «sin
+/// aportar», «para no perder poder de compra»…). Se elige una barra tocándola. Los nombres siguen la misma regla que
+/// [BalanceBars]: todos del mismo tamaño y, si no caben, uno de cada pocos.
+class StackedBars extends StatelessWidget {
+  final List<(String label, List<double> parts, double? marker)> items;
+  final List<Color> colors;
+  final Color markerColor;
+  final int? selected;
+  final ValueChanged<int>? onTap;
+  final double height;
+  final String Function(double)? valueLabel;
+  const StackedBars(
+      {super.key, required this.items, required this.colors, required this.markerColor, this.selected, this.onTap, this.height = 170, this.valueLabel});
+
+  @override
+  Widget build(BuildContext context) {
+    double top(int i) => math.max(items[i].$2.fold(0.0, (a, b) => a + math.max(0.0, b)), items[i].$3 ?? 0);
+    final max = items.isEmpty ? 0.0 : List.generate(items.length, top).reduce(math.max);
+    double h(double v) => max <= 0 ? 0 : math.max(0.0, v) / max * height;
+    const labelH = 16.0;
+    final scaler = MediaQuery.textScalerOf(context);
+    final nameH = math.max(22.0, 7 + scaler.scale(11) * 1.5);
+    return LayoutBuilder(builder: (context, c) {
+      final slot = items.isEmpty ? c.maxWidth : c.maxWidth / items.length;
+      double widthOf(String t) => (TextPainter(
+            text: TextSpan(text: t, style: T.tx(11, FontWeight.w800, T.text)),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+          )..layout())
+          .width;
+      final widest = items.fold(0.0, (m, i) => math.max(m, widthOf(i.$1)));
+      final step = widest + 4 <= slot ? 1 : ((widest + 6) / slot).ceil();
+      final withYear = items.indexWhere((x) => x.$1.contains(' '));
+      final anchor = withYear >= 0 ? withYear : items.length - 1;
+      bool showName(int i) =>
+          i == selected || (step == 1 || ((i - anchor) % step == 0 && (selected == null || (i - selected!).abs() >= step)));
+      final barW = math.min(22.0, math.max(6.0, slot - 6));
+      return SizedBox(
+        height: height + labelH + nameH,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          for (var i = 0; i < items.length; i++)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTap == null ? null : () => onTap!(i),
+                child: Opacity(
+                  opacity: selected == null || selected == i ? 1 : 0.45,
+                  child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                    SizedBox(
+                      height: labelH,
+                      child: i == selected && valueLabel != null
+                          ? FittedBox(fit: BoxFit.scaleDown, child: Text(valueLabel!(top(i)), maxLines: 1, style: T.tx(10, FontWeight.w800, T.text)))
+                          : null,
+                    ),
+                    SizedBox(
+                      height: height,
+                      width: barW + 6,
+                      child: Stack(alignment: Alignment.bottomCenter, children: [
+                        Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                          for (var k = items[i].$2.length - 1; k >= 0; k--)
+                            if (h(items[i].$2[k]) > 0)
+                              Container(
+                                width: barW,
+                                height: h(items[i].$2[k]),
+                                decoration: BoxDecoration(
+                                  color: colors[k % colors.length],
+                                  borderRadius: k == items[i].$2.length - 1
+                                      ? const BorderRadius.vertical(top: Radius.circular(4))
+                                      : BorderRadius.zero,
+                                ),
+                              ),
+                        ]),
+                        if (items[i].$3 != null)
+                          Positioned(bottom: math.max(0.0, h(items[i].$3!) - 1), left: 0, right: 0, child: Container(height: 2, color: markerColor)),
+                      ]),
+                    ),
+                    SizedBox(
+                      height: nameH,
+                      child: showName(i)
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: OverflowBox(
+                                maxWidth: widest + 8,
+                                child: Text(items[i].$1,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.visible,
+                                    style: T.tx(11, i == selected ? FontWeight.w800 : FontWeight.w600, i == selected ? T.text : T.textDim)),
+                              ),
+                            )
+                          : null,
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+      );
+    });
+  }
+}
+
 /// Etiqueta corta del eje Y con la coma decimal del idioma: 950 · 1,5k · 12k · 1,2M (sin «,0» de sobra).
 String axisLabel(double v, String locale) {
   if (Money.hidden) return '•';

@@ -6,6 +6,7 @@ import '../core/money.dart';
 import '../data/recurring.dart' show InterestAccrual;
 import '../l10n/strings.dart';
 import '../state/providers.dart';
+import 'remuneration_calc.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -185,6 +186,35 @@ class RemunerationPage extends ConsumerWidget {
             Text(s.remunerationNote, style: T.tx(12, FontWeight.w500, T.textDim)),
           ]),
         ),
+        const SizedBox(height: 12),
+        // La calculadora: cómo crecerá el dinero y cuánto hace falta para cobrar lo que quieras (solo simulación).
+        Material(
+          color: a.container,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: a.color.withValues(alpha: 0.5))),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => Navigator.push(context, appPageRoute(builder: (_) => const RemunerationCalcPage())),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              child: Row(children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: a.color, borderRadius: BorderRadius.circular(14)),
+                  child: Icon(Icons.calculate_rounded, color: a.ink, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.calcTitle, style: T.tx(15, FontWeight.w800, T.text)),
+                    Text(s.calcRowSub, style: T.tx(12, FontWeight.w500, T.textDim)),
+                  ]),
+                ),
+                Icon(Icons.chevron_right_rounded, color: T.textDim),
+              ]),
+            ),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
           child: Text(s.byAccount.toUpperCase(), style: T.tx(12, FontWeight.w800, T.textDim).copyWith(letterSpacing: 0.8)),
@@ -282,6 +312,16 @@ Future<void> showAccrualSheet(BuildContext context, InterestAccrual a) {
           row(s.accrualProjected, money(a.projectedNetMinor)),
           row(s.monthlyNetLabel, '≈ ${money(a.monthlyNetMinor)}'),
           row(s.yearlyNetLabel, '≈ ${money(a.yearlyNetMinor)}'),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(context, appPageRoute(builder: (_) => RemunerationCalcPage(focusAccountId: a.account.id)));
+            },
+            icon: const Icon(Icons.calculate_rounded),
+            label: Text(s.calcSimulate),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+          ),
         ]),
       ),
     ),

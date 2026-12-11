@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/debug_log.dart';
 import '../data/db.dart' show Jar;
+import '../data/inflation.dart' show inflationProvider;
 import '../data/updates.dart' show appVersion;
 import '../l10n/strings.dart';
 import '../l10n/sync_strings.dart';
@@ -15,6 +16,7 @@ import 'backup_page.dart';
 import 'categories.dart';
 import 'csv_import_page.dart';
 import 'debug_log_ui.dart';
+import 'inflation_page.dart';
 import 'balance.dart' show showAccountPicker;
 import '../data/repository.dart' show AccountBalance;
 import 'debts.dart';
@@ -431,6 +433,8 @@ class SettingsPage extends ConsumerWidget {
             GuideTarget('set.export', child: moreRow(Icons.ios_share_rounded, s.exportDataSettings, s.exportDataSettingsSub, () => shareFullBackup(ref))),
             moreRow(Icons.settings_backup_restore_rounded, s.restoreDataSettings, s.restoreDataSettingsSub,
                 () => Navigator.push(context, appPageRoute(builder: (_) => const BackupPage()))),
+            moreRow(Icons.show_chart_rounded, s.inflTitle, inflationRowSub(s, ref.watch(inflationProvider)),
+                () => Navigator.push(context, appPageRoute(builder: (_) => const InflationPage()))),
           ]),
         )),
         SectionLabel(s.helpSection),

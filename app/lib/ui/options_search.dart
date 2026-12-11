@@ -8,6 +8,7 @@ import 'backup_page.dart';
 import 'categories.dart';
 import 'csv_import_page.dart';
 import 'debts.dart';
+import 'inflation_page.dart';
 import 'jar_picker.dart';
 import 'more.dart';
 import 'schedules.dart';
@@ -86,6 +87,8 @@ List<SearchOption> searchOptions(BuildContext context) {
         open: (c, r) => settings(c, 'security')),
     (title: s.yourData, where: set, icon: Icons.ios_share_rounded,
         words: ['tus datos', 'exportar', 'recuperar', 'restaurar', 'datos y ajustes', 'export', 'restore'], open: (c, r) => settings(c, 'data')),
+    (title: s.inflTitle, where: set, icon: Icons.show_chart_rounded,
+        words: ['inflacion', 'ipc', 'ine', 'precios', 'poder de compra', 'inflation', 'cpi'], open: (c, r) => push(c, const InflationPage())),
     (title: s.updates, where: more, icon: Icons.update_rounded,
         words: ['actualizaciones', 'version nueva', 'actualizar', 'github', 'updates'], open: (c, r) => push(c, const UpdatesPage())),
     (title: s.debugLogTitle, where: set, icon: Icons.bug_report_outlined,

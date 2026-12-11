@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
+import 'package:tupucash_core/tupucash_core.dart' show InflationSeries;
 
 import '../core/ids.dart';
 import '../core/money.dart';
@@ -277,6 +278,83 @@ class ReportsRepo {
     return ([for (final m in monthsOf(p)) (m, byMonth[_mk(m)]!)], byAccount, byMonthAccount);
   }
 
+  /// Cuentas remuneradas de [jarId] (también las que comparten la remuneración de otra).
+  Future<Set<String>> remuneratedAccountIds(String jarId) async {
+    final rules = await (db.select(db.interestRules)..where((r) => r.deletedAt.isNull() & r.jarId.equals(jarId))).get();
+    return {for (final r in rules) ...[r.accountId, ...r.pooled]};
+  }
+
+  /// Tu dinero frente a la inflación (SPEC §11.5), por años: lo metido en [accountIds] (lo que entra desde fuera de
+  /// ellas menos lo que sale; sin intereses —los de las cuentas remuneradas y los apuntados en categorías de intereses,
+  /// como en [interestDetail]— ni revalorizaciones), lo que valen a final de cada año (hoy, el año en curso; cada cuenta
+  /// en su moneda pasada a la base con el cambio de hoy, como en Saldo) y lo que deberían valer para no perder poder de
+  /// compra (cada euro metido llevado con el IPC hasta esa fecha).
+  Future<List<InflationYear>> inflationYears(String jarId, Set<String> accountIds, InflationSeries series, double futurePct,
+      {String base = 'EUR', Map<String, double> rates = const {}, DateTime? today}) async {
+    if (accountIds.isEmpty) return const [];
+    final now = today ?? DateTime.now();
+    final cats = {for (final c in await (db.select(db.categories)..where((c) => c.jarId.equals(jarId))).get()) c.id: c};
+    final named = RegExp(r'inter[eé]s|rendimiento|dividend|interest|yield|staking|cashback', caseSensitive: false);
+    final interestCats = [
+      for (final c in cats.values)
+        if (c.kind == 'income' && (named.hasMatch(c.name) || (c.parentId != null && named.hasMatch(cats[c.parentId]?.name ?? '')))) c.id,
+    ];
+    final currencyOf = {
+      for (final a in await (db.select(db.accounts)..where((a) => a.id.isIn(accountIds))).get()) a.id: a.currency,
+    };
+    String marks(int n) => List.filled(n, '?').join(',');
+    final ic = interestCats.isEmpty ? [''] : interestCats;
+    final rows = await db.customSelect(
+      '''
+      SELECT substr(t.date, 1, 7) AS m, t.kind AS k, l.account_id AS acc, SUM(l.base_minor) AS b, SUM(l.amount_minor) AS a,
+        EXISTS (SELECT 1 FROM transaction_lines c WHERE c.transaction_id = t.id AND c.deleted_at IS NULL
+                AND c.category_id IN (${marks(ic.length)})) AS ic
+      FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
+      WHERE l.account_id IN (${marks(accountIds.length)}) AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND t.status = 'paid' AND t.date <= ?
+      GROUP BY m, k, acc, ic ORDER BY m
+      ''',
+      variables: [
+        for (final id in ic) Variable.withString(id),
+        for (final id in accountIds) Variable.withString(id),
+        Variable.withString(dateKey(now)),
+      ],
+    ).get();
+    if (rows.isEmpty) return const [];
+    final put = <String, int>{};
+    final byMonthAcc = <String, Map<String, int>>{};
+    for (final r in rows) {
+      final m = r.read<String>('m'), k = r.read<String>('k'), acc = r.read<String>('acc');
+      final mm = byMonthAcc[m] ??= {};
+      mm[acc] = (mm[acc] ?? 0) + r.read<int>('a');
+      final gain = k == 'revaluation' || k == 'adjustment' || k == 'yield' || r.read<int>('ic') == 1;
+      if (!gain) put[m] = (put[m] ?? 0) + r.read<int>('b');
+    }
+    final firstYear = int.parse(rows.first.read<String>('m').substring(0, 4));
+    double? idx(String ym) => series.indexAt(ym, futurePct) ?? (series.first == null ? null : series.index(series.first!));
+    final out = <InflationYear>[];
+    final months = byMonthAcc.keys.toList()..sort();
+    for (var y = firstYear; y <= now.year; y++) {
+      final endYm = y == now.year ? InflationSeries.ym(now) : '$y-12';
+      final endIdx = idx(endYm);
+      var p = 0;
+      final held = <String, int>{};
+      var need = 0.0;
+      for (final m in months) {
+        if (m.compareTo(endYm) > 0) break;
+        for (final e in byMonthAcc[m]!.entries) {
+          held[e.key] = (held[e.key] ?? 0) + e.value;
+        }
+        final pm = put[m] ?? 0;
+        p += pm;
+        final i = idx(m);
+        need += endIdx == null || i == null || i <= 0 ? pm.toDouble() : pm * endIdx / i;
+      }
+      final v = held.entries.fold(0, (t, e) => t + Money.convert(e.value, currencyOf[e.key] ?? base, base, rates));
+      out.add(InflationYear(y, p, v, need.round()));
+    }
+    return out;
+  }
+
   /// Una cuenta de inversión a fecha [upTo]: lo que vale, lo aportado (neto) y la rentabilidad anualizada aproximada
   /// (la ganancia repartida en el tiempo medio que ha estado invertido cada euro aportado).
   Future<InvestmentSummary> investment(Account a, String upTo) async {
@@ -339,6 +417,13 @@ class MonthFlow {
 
   /// Tasa de ahorro: parte de los ingresos que no se gasta. Null si no hubo ingresos.
   double? get savingsRate => income <= 0 ? null : (income - expense) / income;
+}
+
+/// Un año del informe de inflación (céntimos de la moneda base).
+class InflationYear {
+  final int year, put, value, need;
+  const InflationYear(this.year, this.put, this.value, this.need);
+  int get realGain => value - need;
 }
 
 class InvestmentSummary {
