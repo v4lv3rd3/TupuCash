@@ -42,6 +42,11 @@ class AdminS {
   String get tfRecoverySub => _('Guárdalos en un sitio seguro. Cada uno sirve una vez para entrar si pierdes el móvil. No se vuelven a enseñar.',
       'Keep them somewhere safe. Each one signs you in once if you lose your phone. They are not shown again.');
   String get tfCopy => _('Copiar', 'Copy');
+  String get tfCopyKey => _('Copiar la clave', 'Copy the key');
+  String get tfKeyCopied => _('Clave copiada: pégala en tu app de códigos («Introducir clave»)', 'Key copied: paste it in your authenticator app (“Enter key”)');
+  String get tfUseRecovery => _('Usar un código de recuperación', 'Use a recovery code');
+  String get tfRecoveryCode => _('Código de recuperación', 'Recovery code');
+  String get tfUseApp => _('Usar el código de la app', 'Use the app code');
   String get tfDone => _('Hecho', 'Done');
   String get tfRemove => _('Quitar la verificación en dos pasos', 'Remove two-step verification');
   String tfRemoveQ(String user) => _('¿Quitar la verificación en dos pasos de «$user»? Podrá entrar solo con su contraseña (por ejemplo, si ha perdido el móvil). Queda en el registro.',
@@ -221,6 +226,39 @@ class AdminS {
   String get markSeen => _('Marcar como vistos', 'Mark as seen');
   String get deleteLogs => _('Borrar sus envíos', 'Delete their reports');
   String get seen => _('Visto', 'Seen');
+
+  // Rendimiento de las apps
+  String get perf => _('Rendimiento', 'Performance');
+  String get perfEmpty => _('Ninguna app ha enviado medidas. Se activan en cada app: Más → Registro de depuración → Medir el rendimiento (24 h).',
+      'No app has sent measurements. Turn it on in each app: More → Debug log → Measure performance (24 h).');
+  String perfReports(int n) => n == 1 ? _('1 resumen', '1 summary') : _('$n resúmenes', '$n summaries');
+  String perfSpan(String from, String to) => _('Del $from al $to', 'From $from to $to');
+  String get perfDevice => _('Dispositivo', 'Device');
+  String perfCores(Object n) => _('$n núcleos', '$n cores');
+  String perfTextScale(Object x) => _('letra ×$x', 'text ×$x');
+  String get perfFrames => _('Fotogramas (fluidez)', 'Frames (smoothness)');
+  String perfFramesLine(int n, int slowPct, int verySlowPct) =>
+      _('$n fotogramas · $slowPct % lentos (más de 17 ms) · $verySlowPct % muy lentos (más de 34 ms)',
+          '$n frames · $slowPct % slow (over 17 ms) · $verySlowPct % very slow (over 34 ms)');
+  String perfFramesP90(String total, String build, String raster, String max) =>
+      _('9 de cada 10 tardan menos de $total ms (construir $build · pintar $raster) · el peor $max ms',
+          '9 in 10 take less than $total ms (build $build · paint $raster) · worst $max ms');
+  String get perfTimes => _('Arranque, sincronización y precios', 'Startup, sync and prices');
+  String get perfScreens => _('Pantallas y pestañas', 'Screens and tabs');
+  String get perfDb => _('Base de datos', 'Database');
+  String get perfHow => _('veces · mediana · 9 de cada 10 por debajo de · el peor (ms; mediana y p90 aproximados al juntar resúmenes)',
+      'times · median · 9 in 10 below · worst (ms; median and p90 approximate when combining summaries)');
+  String get perfMemory => _('Memoria y espacio', 'Memory and storage');
+  String perfMemoryMax(String mb, String kind) => _('Memoria máxima: $mb MB ($kind)', 'Peak memory: $mb MB ($kind)');
+  String get perfMemoryRss => _('la que ocupa la app en el móvil', 'what the app takes on the phone');
+  String get perfMemoryJs => _('la de JavaScript del navegador', 'the browser JavaScript heap');
+  String get perfNoMemory => _('Este navegador no dice cuánta memoria usa (Safari y Firefox no lo dan): fíjate en los reinicios tras segundo plano (si no la cerraste tú, suele ser el sistema por falta de memoria).',
+      'This browser does not report memory use (Safari and Firefox do not): look at the restarts after being in the background (if you did not close it, it is usually the system running out of memory).');
+  String perfStorage(String mb) => _('Espacio usado: $mb MB', 'Storage used: $mb MB');
+  String get perfCounters => _('Contadores', 'Counters');
+  String get perfEvents => _('Cosas lentas (las últimas)', 'Slow things (the latest)');
+  String get perfDownload => _('Descargar (JSON)', 'Download (JSON)');
+  String get perfDelete => _('Borrar sus medidas', 'Delete its measurements');
 
   // Configuración
   String get registration => _('Registro abierto', 'Open sign-up');

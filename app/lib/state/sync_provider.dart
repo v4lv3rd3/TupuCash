@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/debug_log.dart';
+import '../core/perf.dart';
 import '../data/backup.dart';
 import '../sync/background.dart';
 import '../sync/error_report.dart';
@@ -238,6 +239,9 @@ class SyncController extends Notifier<SyncStatus> {
       }
       if (rep.prefsChanged || rep.tables.contains('jars')) await ref.read(settingsProvider.notifier).reloadFromPrefs();
       final pending = await _sdb.pendingCount();
+      Perf.time('sync', sw.elapsedMilliseconds);
+      Perf.time('sync en el servidor', rep.serverMs);
+      if (sw.elapsedMilliseconds >= 3000) Perf.event('sync ${sw.elapsedMilliseconds} ms (bajadas ${rep.pulled}, subidas ${rep.pushed})');
       DebugLog.add('sync', 'd=${session.node} bajadas ${rep.pulled}${_by(rep.pulledBy)} · aplicadas ${rep.applied} · '
           'subidas ${rep.pushed}${_by(rep.pushedBy)}${rep.rejected > 0 ? ' · rechazadas${_by(rep.rejectedBy)}' : ''} · '
           'pendientes $pending · ${sw.elapsedMilliseconds} ms (servidor ${rep.serverMs} ms)');

@@ -48,7 +48,7 @@ class DebtsCard extends ConsumerWidget {
     final cur = jar.baseCurrency;
     final owed = list.fold(0, (a, d) => a + d.owedToMe), owe = list.fold(0, (a, d) => a + d.iOwe);
     final late = list.where((d) => d.overdue(dateKey(DateTime.now()))).length;
-    void open() => Navigator.push(context, appPageRoute(builder: (_) => const DebtsPage()));
+    void open() => Navigator.push(context, appPageRoute(name: 'DebtsPage', builder: (_) => const DebtsPage()));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
@@ -114,7 +114,7 @@ class DebtsReminder extends ConsumerWidget {
                   style: T.tx(14, FontWeight.w700, T.text)),
               subtitle: dueBadge(s, d),
               trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
-              onTap: () => Navigator.push(context, appPageRoute(builder: (_) => PersonDebtPage(contactId: d.contact.id))),
+              onTap: () => Navigator.push(context, appPageRoute(name: 'PersonDebtPage', builder: (_) => PersonDebtPage(contactId: d.contact.id))),
             ),
         ]),
       ),
@@ -146,7 +146,7 @@ class DebtsPage extends ConsumerWidget {
               : (d.net > 0 ? s.owesMe(Money.format(d.net, cur, locale: locale)) : s.iOwe(Money.format(-d.net, cur, locale: locale)));
       final badge = dueBadge(s, d);
       return InkWell(
-        onTap: () => Navigator.push(context, appPageRoute(builder: (_) => PersonDebtPage(contactId: d.contact.id))),
+        onTap: () => Navigator.push(context, appPageRoute(name: 'PersonDebtPage', builder: (_) => PersonDebtPage(contactId: d.contact.id))),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(children: [
@@ -173,7 +173,7 @@ class DebtsPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(s.debts, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
       floatingActionButton: GuideTarget('debts.add', child: FloatingActionButton.extended(
-        onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => const NewDebtPage())),
+        onPressed: () => Navigator.push(context, appPageRoute(name: 'NewDebtPage', builder: (_) => const NewDebtPage())),
         icon: const Icon(Icons.add_rounded),
         label: Text(s.newDebt),
       )),
@@ -263,7 +263,7 @@ class PersonDebtPage extends ConsumerWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => NewDebtPage(contactName: d.contact.name, lend: d.net >= 0))),
+                  onPressed: () => Navigator.push(context, appPageRoute(name: 'NewDebtPage', builder: (_) => NewDebtPage(contactName: d.contact.name, lend: d.net >= 0))),
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: Text(s.newDebt, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
@@ -382,7 +382,7 @@ class _DebtCardState extends ConsumerState<DebtCard> {
             ),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(context,
-                appPageRoute(builder: (_) => NewDebtPage(contactName: widget.person.name, lend: lent, intoDebt: b.account))),
+                appPageRoute(name: 'NewDebtPage', builder: (_) => NewDebtPage(contactName: widget.person.name, lend: lent, intoDebt: b.account))),
             icon: const Icon(Icons.add_rounded, size: 18),
             label: Text(lent ? s.lendMore : s.borrowMore, style: T.tx(13, FontWeight.w700)),
           ),

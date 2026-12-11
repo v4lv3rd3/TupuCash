@@ -9,6 +9,7 @@ import '../data/updates.dart' show appVersion;
 import '../l10n/strings.dart';
 import '../l10n/sync_strings.dart';
 import '../l10n/tutorial_strings.dart';
+import '../state/perf_provider.dart';
 import '../state/providers.dart';
 import '../state/sharing.dart';
 import '../state/sync_provider.dart';
@@ -60,7 +61,7 @@ class MembersRow extends ConsumerWidget {
     final s = context.s;
     final access = ref.watch(jarAccessProvider)[jar.id];
     return moreRow(Icons.group_rounded, s.members, s.membersSub(access?.members.length ?? 1),
-        () => Navigator.push(context, appPageRoute(builder: (_) => MembersPage(jar: jar))));
+        () => Navigator.push(context, appPageRoute(name: 'MembersPage', builder: (_) => MembersPage(jar: jar))));
   }
 }
 
@@ -401,7 +402,7 @@ class SettingsPage extends ConsumerWidget {
           Spotlight(id: 'reminders', focus: focus, child: Panel(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: moreRow(Icons.notifications_active_rounded, s.reminders, s.remindersSub,
-                () => Navigator.push(context, appPageRoute(builder: (_) => const RemindersPage()))),
+                () => Navigator.push(context, appPageRoute(name: 'RemindersPage', builder: (_) => const RemindersPage()))),
           )),
         ],
         SectionLabel(s.security),
@@ -448,9 +449,9 @@ class SettingsPage extends ConsumerWidget {
           child: Column(children: [
             GuideTarget('set.export', child: moreRow(Icons.ios_share_rounded, s.exportDataSettings, s.exportDataSettingsSub, () => shareFullBackup(ref))),
             moreRow(Icons.settings_backup_restore_rounded, s.restoreDataSettings, s.restoreDataSettingsSub,
-                () => Navigator.push(context, appPageRoute(builder: (_) => const BackupPage()))),
+                () => Navigator.push(context, appPageRoute(name: 'BackupPage', builder: (_) => const BackupPage()))),
             moreRow(Icons.show_chart_rounded, s.inflTitle, inflationRowSub(s, ref.watch(inflationProvider)),
-                () => Navigator.push(context, appPageRoute(builder: (_) => const InflationPage()))),
+                () => Navigator.push(context, appPageRoute(name: 'InflationPage', builder: (_) => const InflationPage()))),
           ]),
         )),
         SectionLabel(s.helpSection),
@@ -458,9 +459,10 @@ class SettingsPage extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(children: [
             moreRow(Icons.school_rounded, TutS.of(context).tutorials, TutS.of(context).tutorialsSub,
-                () => Navigator.push(context, appPageRoute(builder: (_) => const TutorialsPage()))),
+                () => Navigator.push(context, appPageRoute(name: 'TutorialsPage', builder: (_) => const TutorialsPage()))),
             GuideTarget('set.debuglog',
-                child: moreRow(Icons.bug_report_outlined, s.debugLogTitle, s.debugLogRowSub, () => showDebugLogSheet(context, ref))),
+                child: moreRow(Icons.bug_report_outlined, s.debugLogTitle,
+                    ref.watch(perfProvider.select((p) => p.until != null)) ? s.perfOnShort : s.debugLogRowSub, () => showDebugLogSheet(context, ref))),
             Consumer(builder: (context, ref, _) => switchRow(Icons.cloud_upload_outlined, s.sendErrorsOpt, s.sendErrorsOptSub,
                 ref.watch(sendLogsProvider), ref.read(sendLogsProvider.notifier).set)),
           ]),

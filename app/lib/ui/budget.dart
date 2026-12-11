@@ -85,7 +85,7 @@ class _BudgetPageState extends ConsumerState<BudgetPage> {
 
     void openList({Category? root, required String kindKey}) => Navigator.push(
           context,
-          appPageRoute(builder: (_) => PeriodTxnsPage(period: period, title: periodTitle(s, kind, period), kind: kindKey, root: root)),
+          appPageRoute(name: 'PeriodTxnsPage', builder: (_) => PeriodTxnsPage(period: period, title: periodTitle(s, kind, period), kind: kindKey, root: root)),
         );
 
     return SafeArea(
@@ -117,7 +117,7 @@ class _BudgetPageState extends ConsumerState<BudgetPage> {
                 icon: const Icon(Icons.chevron_right_rounded),
               ),
               GuideTarget('bud.edit', child: TextButton(
-                onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => const EditBudgetPage())),
+                onPressed: () => Navigator.push(context, appPageRoute(name: 'EditBudgetPage', builder: (_) => const EditBudgetPage())),
                 child: Text(s.edit, style: T.tx(15, FontWeight.w700, context.accent.color)),
               )),
             ]),

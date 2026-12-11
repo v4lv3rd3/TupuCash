@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.20**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.21**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base). Desde la 0.9.12 sirve también el **cliente web** (la app
 > en el navegador del ordenador o del iPhone).
@@ -16,8 +16,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.20-linux-x64.tar.gz
-   cd tupucash-server-0.9.20-linux-x64
+   tar xzf tupucash-server-0.9.21-linux-x64.tar.gz
+   cd tupucash-server-0.9.21-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -129,6 +129,8 @@ solo los **administradores**, con su usuario y contraseña. Tiene el mismo aspec
 - **Copias**: hacer una ahora, descargar, subir y **recuperar en caliente** (sin parar el servidor); cuántas se
   guardan y a qué hora; y **compactar la base de datos**.
 - **Errores de las apps**: lo que envían las apps cuando algo falla (anónimo), por dispositivo.
+- **Rendimiento**: lo que mide cada app con «Medir el rendimiento» (tiempos, tirones, memoria), por dispositivo y en
+  JSON para descargar (ver [Rendimiento de las apps](#rendimiento-de-las-apps)).
 - **Configuración**: registro abierto, nivel de registro, copias (cuántas y a qué hora), caducidad de las invitaciones,
   buscar versiones nuevas y el color del panel (de cada administrador).
   Las variables de entorno son solo el valor inicial: lo que cambies en el panel manda (y se guarda en la base).
@@ -211,6 +213,15 @@ Con `TUPUCASH_LOG=debug` añade el desglose por tabla y los motivos de los recha
 tokens, nombres de usuario ni el contenido de las filas (importes, notas, nombres): usuarios (`u=`) y dispositivos
 (`d=`) van con un identificador corto, el mismo que sale en el registro de depuración de la app. Solo los accesos
 fallidos llevan la IP, por seguridad. Se puede compartir tal cual para pedir ayuda.
+
+## Rendimiento de las apps
+
+Para buscar qué va lento en un dispositivo (por ejemplo, el cliente web en un iPhone): en la app, *Ajustes → Ayuda →
+Registro de depuración → Medir el rendimiento*. Durante 24 horas mide el arranque, lo que tarda cada pantalla, los
+fotogramas lentos (tirones), la memoria (Safari no la da), la base de datos y la sincronización, y cada 5 minutos envía
+un resumen al servidor. En el panel, la sección **Rendimiento** lo enseña por dispositivo y permite descargarlo en JSON.
+Es anónimo como el registro de depuración: solo números y nombres de pantallas y tablas. Se guarda 30 días (como mucho
+600 resúmenes por dispositivo).
 
 ## Copias de seguridad
 

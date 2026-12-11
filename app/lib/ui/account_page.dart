@@ -58,7 +58,7 @@ class AccountPage extends ConsumerWidget {
           GuideTarget('acc.settings', child: IconButton(
             tooltip: s.accountSettings,
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => AccountSettingsPage(accountId: accountId))),
+            onPressed: () => Navigator.push(context, appPageRoute(name: 'AccountSettingsPage', builder: (_) => AccountSettingsPage(accountId: accountId))),
           )),
         ],
       ),
@@ -95,7 +95,7 @@ class AccountPage extends ConsumerWidget {
               ),
               if (ac.reconcileEnabled)
                 OutlinedButton.icon(
-                  onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => ReconcilePage(account: ac))),
+                  onPressed: () => Navigator.push(context, appPageRoute(name: 'ReconcilePage', builder: (_) => ReconcilePage(account: ac))),
                   icon: const Icon(Icons.fact_check_rounded, size: 18),
                   label: Text(s.reconcile, style: T.tx(14, FontWeight.w700)),
                 ),
@@ -238,7 +238,7 @@ class AccountSettingsPage extends ConsumerWidget {
                 title: Text(s.loanTitle, style: T.tx(15, FontWeight.w600, T.text)),
                 subtitle: Text(s.loanTileSub, style: T.tx(12, FontWeight.w500, T.textDim)),
                 trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
-                onTap: () => Navigator.push(context, appPageRoute(builder: (_) => LoanPage(account: ac))),
+                onTap: () => Navigator.push(context, appPageRoute(name: 'LoanPage', builder: (_) => LoanPage(account: ac))),
               ),
             if (!simple)
               GuideTarget('acc.reconcile', child: SwitchListTile(
@@ -300,7 +300,7 @@ class AccountSettingsPage extends ConsumerWidget {
                       (label: s.addPosition, sub: s.portfolioSub, trailing: null, value: true, selected: false),
                     ]);
                     if (mode == null || !context.mounted) return;
-                    await Navigator.push(context, appPageRoute(builder: (_) => FundSetupPage(account: ac, asPosition: mode)));
+                    await Navigator.push(context, appPageRoute(name: 'FundSetupPage', builder: (_) => FundSetupPage(account: ac, asPosition: mode)));
                   } else {
                     final ok = await showDialog<bool>(
                       context: context,

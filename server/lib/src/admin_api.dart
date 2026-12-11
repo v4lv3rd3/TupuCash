@@ -174,6 +174,10 @@ class AdminApi {
       ..get('/admin/api/logs/<device>', (Request q, String d) => _a((q, a) => _deviceLogs(q, a, d))(q))
       ..post('/admin/api/logs/<device>/seen', (Request q, String d) => _a((q, a) => _seen(q, a, d))(q))
       ..delete('/admin/api/logs/<device>', (Request q, String d) => _a((q, a) => _deleteLogs(q, a, d))(q))
+      ..get('/admin/api/perf', _a(_perf))
+      ..get('/admin/api/perf/<device>', (Request q, String d) => _a((q, a) => _devicePerf(q, a, d))(q))
+      ..get('/admin/api/perf/<device>/download', (Request q, String d) => _a((q, a) => _downloadPerf(q, a, d))(q))
+      ..delete('/admin/api/perf/<device>', (Request q, String d) => _a((q, a) => _deletePerf(q, a, d))(q))
       ..get('/admin/api/settings', _a((q, a) async => _json({'settings': settings.toJson()})))
       ..post('/admin/api/compact', _a(_compact))
       ..put('/admin/api/settings', _a(_saveSettings))
@@ -749,6 +753,31 @@ class AdminApi {
 
   Future<Response> _seen(Request q, _Admin a, String d) async {
     store.markLogsSeen(d);
+    return _json({'ok': true});
+  }
+
+  // ───────────── Rendimiento ─────────────
+
+  Future<Response> _perf(Request q, _Admin a) async => _json({'devices': store.perfDevices()});
+
+  Future<Response> _devicePerf(Request q, _Admin a, String d) async =>
+      _json({'reports': store.perfReports(d, limit: (int.tryParse(q.url.queryParameters['limit'] ?? '') ?? 100).clamp(1, Store.perfPerDevice))});
+
+  /// Todo lo de un dispositivo en un fichero JSON (para estudiarlo con calma).
+  Future<Response> _downloadPerf(Request q, _Admin a, String d) async {
+    // El identificador va en el nombre del fichero (una cabecera): solo letras, números y guiones.
+    if (!RegExp(r'^[A-Za-z0-9-]{1,64}$').hasMatch(d)) throw const ApiError(404, 'not_found');
+    final body = const JsonEncoder.withIndent(' ').convert({'deviceId': d, 'reports': store.perfReports(d)});
+    final name = 'TupuCash-rendimiento-${shortId(d)}-${DateTime.now().toIso8601String().substring(0, 10)}.json';
+    return Response.ok(body, headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'content-disposition': 'attachment; filename="$name"',
+    });
+  }
+
+  Future<Response> _deletePerf(Request q, _Admin a, String d) async {
+    store.deletePerf(d);
+    _audit(a, 'perf.delete', target: shortId(d));
     return _json({'ok': true});
   }
 

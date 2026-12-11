@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../core/ids.dart';
 import 'db.dart';
+import '../core/perf.dart';
 import 'price_source.dart';
 import 'repository.dart';
 
@@ -481,11 +482,37 @@ class Investments {
   /// Descarga precios nuevos (si toca), completa unidades y revaloriza todas las cuentas de fondo.
   /// [force]: ignora el intervalo mínimo entre descargas (12 h).
   Future<void> refreshAll({bool force = false}) async {
+    await refreshAllCounting(force: force);
+  }
+
+  /// Como [refreshAll], pero sigue aunque una cuenta falle y devuelve cuántas no se han podido actualizar (sin red o la
+  /// fuente no responde). Lo usa «deslizar para actualizar» en Saldo.
+  Future<int> refreshAllCounting({bool force = false}) async {
     final withPositions = (await (db.select(db.positions)..where((p) => p.deletedAt.isNull())).get()).map((p) => p.accountId).toSet();
     final accounts = await (db.select(db.accounts)..where((a) => (a.assetId.isNotNull() | a.id.isIn(withPositions)) & a.deletedAt.isNull())).get();
+    var failed = 0;
+    final sw = Stopwatch()..start();
     for (final acc in accounts) {
-      await refresh(acc, force: force);
+      try {
+        if (!await refresh(acc, force: force)) failed++;
+      } catch (_) {
+        failed++;
+      }
     }
+    if (accounts.isNotEmpty) Perf.time('precios', sw.elapsedMilliseconds);
+    return failed;
+  }
+
+  /// Cuentas con precio que se descarga solo (fondos, acciones, criptos o carteras con alguna así).
+  Future<bool> hasTrackedPrices() async {
+    final r = await db.customSelect('''
+      SELECT 1 FROM accounts a
+      WHERE a.deleted_at IS NULL AND (
+        EXISTS (SELECT 1 FROM assets s WHERE s.id = a.asset_id AND s.auto_price = 1 AND s.symbol <> '')
+        OR EXISTS (SELECT 1 FROM positions p JOIN assets s ON s.id = p.asset_id
+                   WHERE p.account_id = a.id AND p.deleted_at IS NULL AND s.auto_price = 1 AND s.symbol <> ''))
+      LIMIT 1''').get();
+    return r.isNotEmpty;
   }
 
   /// Devuelve false si se intentó descargar y la fuente no respondió.

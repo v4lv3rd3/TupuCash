@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../platform/web_entry.dart';
+import 'perf_interceptor.dart';
 import 'seed.dart';
 
 part 'db.g.dart';
@@ -356,8 +357,13 @@ class Prefs extends Table {
     Payees, Tags, TxnTags, Attachments, Positions, Loans])
 class AppDatabase extends _$AppDatabase {
   // Compartida entre isolates: la sincronización en segundo plano usa la misma conexión que la app si está abierta.
+  // Con los tiempos de cada orden para «Medir el rendimiento» (sin medir, no hacen nada).
   AppDatabase([QueryExecutor? executor])
-      : super(executor ?? openAppDatabase());
+      : super(_withPerf(executor ?? openAppDatabase()));
+
+  // Una conexión compartida entre isolates conserva sus avisos de cambios (los de las consultas que se miran).
+  static QueryExecutor _withPerf(QueryExecutor e) =>
+      e is DatabaseConnection ? ApplyInterceptorConnection(e).interceptWith(PerfInterceptor()) : e.interceptWith(PerfInterceptor());
 
   @override
   int get schemaVersion => 14;

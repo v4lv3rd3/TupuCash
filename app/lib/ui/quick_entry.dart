@@ -76,7 +76,7 @@ class QuickEntryPage extends ConsumerStatefulWidget {
     }
     final result = await Navigator.of(context).push<_Saved>(
       appPageRoute(
-        builder: (_) => QuickEntryPage(
+        name: 'QuickEntryPage', builder: (_) => QuickEntryPage(
             initialKind: draft?.kind ?? kind,
             initialCategoryId: draft?.categoryId ?? categoryId,
             draft: draft,

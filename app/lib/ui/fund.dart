@@ -253,7 +253,7 @@ class ContributionsPanel extends ConsumerWidget {
             subtitle: Text(subtitle(sc), style: T.tx(12, FontWeight.w500, T.textDim)),
             trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
             // Cambiarla (importe, días, cuentas, festivos) o borrarla.
-            onTap: () => Navigator.of(context).push(appPageRoute<void>(builder: (_) => ContributionPage(fund: account, buy: sc, feeder: feederOf(sc)))),
+            onTap: () => Navigator.of(context).push(appPageRoute<void>(name: 'ContributionPage', builder: (_) => ContributionPage(fund: account, buy: sc, feeder: feederOf(sc)))),
           ),
         if (schedules.isEmpty)
           Padding(
@@ -264,7 +264,7 @@ class ContributionsPanel extends ConsumerWidget {
           leading: Icon(Icons.add_rounded, color: a.color),
           title: Text(s.addContribution, style: T.tx(14, FontWeight.w700, a.color)),
           subtitle: Text(s.addContributionHint, style: T.tx(12, FontWeight.w500, T.textDim)),
-          onTap: () => Navigator.of(context).push(appPageRoute<void>(builder: (_) => ContributionPage(fund: account))),
+          onTap: () => Navigator.of(context).push(appPageRoute<void>(name: 'ContributionPage', builder: (_) => ContributionPage(fund: account))),
         ),
         if (account.assetId != null)
           ListTile(
@@ -295,7 +295,7 @@ Future<void> openContributionPicker(BuildContext context, WidgetRef ref) async {
           for (final x in targets) (label: x.name, sub: s.groupLabel(x.group), trailing: null, value: x.id, selected: false),
         ]);
   if (id == null || !context.mounted) return;
-  await Navigator.of(context).push(appPageRoute<void>(builder: (_) => ContributionPage(fund: targets.firstWhere((x) => x.id == id))));
+  await Navigator.of(context).push(appPageRoute<void>(name: 'ContributionPage', builder: (_) => ContributionPage(fund: targets.firstWhere((x) => x.id == id))));
 }
 
 /// Cartera: varias posiciones en una cuenta, con el efectivo sin invertir, comprar y el reparto automático.
@@ -420,7 +420,7 @@ class _PortfolioPanelState extends ConsumerState<PortfolioPanel> {
               ),
               OutlinedButton.icon(
                 onPressed: () async {
-                  await Navigator.push(context, appPageRoute(builder: (_) => FundSetupPage(account: widget.account, asPosition: true)));
+                  await Navigator.push(context, appPageRoute(name: 'FundSetupPage', builder: (_) => FundSetupPage(account: widget.account, asPosition: true)));
                   if (mounted) setState(() => tick++);
                 },
                 icon: Icon(Icons.add_rounded, size: 18, color: a.color),
@@ -909,7 +909,7 @@ class _ContributionPageState extends ConsumerState<ContributionPage> {
           subtitle: Text(s.holidaysRowSub(cal.region == 'es' ? s.regionSpain : s.regionMadrid), style: T.tx(12, FontWeight.w500, T.textDim)),
           trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
           onTap: () async {
-            await Navigator.of(context).push(appPageRoute<void>(builder: (_) => const HolidaysPage()));
+            await Navigator.of(context).push(appPageRoute<void>(name: 'HolidaysPage', builder: (_) => const HolidaysPage()));
             final c = await ref.read(repositoryProvider).recurring.calendar();
             if (mounted) setState(() => cal = c);
           },

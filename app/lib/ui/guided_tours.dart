@@ -59,7 +59,7 @@ GuidedTour introTour(BuildContext context, {required bool simple}) {
         if (c.mounted) await showNewAccountSheet(c, r);
       }, icon: Icons.add_card_rounded, ends: true),
       if (!simple)
-        GuideAction(t.importData, (c, r) => Navigator.push(c, appPageRoute(builder: (_) => const ImportPage())), icon: Icons.download_rounded, ends: true),
+        GuideAction(t.importData, (c, r) => Navigator.push(c, appPageRoute(name: 'ImportPage', builder: (_) => const ImportPage())), icon: Icons.download_rounded, ends: true),
     ]),
   ]);
 }

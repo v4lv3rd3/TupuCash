@@ -115,6 +115,13 @@ extension SyncStrings on S {
       'Your data stays on this device and on the server, but stops syncing.');
   String get syncDisconnectOk => _t('Desconectar', 'Disconnect');
   String get syncDone => _t('Listo: sincronizado.', 'Done: synced.');
+  String get pricesDone => _t('Precios actualizados.', 'Prices updated.');
+  String get syncAndPricesDone => _t('Listo: sincronizado y con los precios al día.', 'Done: synced and prices up to date.');
+  String pricesFailed(int n) => n == 1
+      ? _t('Un precio no se ha podido actualizar (sin conexión o la fuente no responde).',
+          'One price could not be updated (offline or the source is not responding).')
+      : _t('$n precios no se han podido actualizar (sin conexión o la fuente no responde).',
+          '$n prices could not be updated (offline or the source is not responding).');
   String get syncWhat => _t(
       'Se sincronizan tus huchas y los ajustes que viajan con tus datos (tema, idioma, avisos…). '
           'El PIN y la huella son de cada dispositivo.',
@@ -257,6 +264,21 @@ extension SyncStrings on S {
   String get optionsSaved => _t('Opciones guardadas.', 'Options saved.');
   String get debugLogExport => _t('Registro de depuración', 'Debug log');
   String get debugLogTitle => _t('Registro de depuración', 'Debug log');
+  String get perfTitle => _t('Medir el rendimiento', 'Measure performance');
+  String perfOffSub(bool server) => _t(
+      'Durante 24 h mide el arranque, lo que tarda cada pantalla, los tirones, la memoria y la base de datos. Solo números, sin tus datos. '
+          '${server ? 'Se envía a tu servidor (se ve en el panel).' : 'Se apunta en este registro.'}',
+      'For 24 h it measures startup, how long each screen takes, stutters, memory and the database. Numbers only, none of your data. '
+          '${server ? 'It is sent to your server (shown in the admin panel).' : 'It is written to this log.'}');
+  String perfOnSub(DateTime until, int pending, int sent) {
+    final when = '${until.day}/${until.month} ${until.hour.toString().padLeft(2, '0')}:${until.minute.toString().padLeft(2, '0')}';
+    return _t('Midiendo hasta el $when · $sent enviados${pending > 0 ? ' · $pending por enviar' : ''}',
+        'Measuring until $when · $sent sent${pending > 0 ? ' · $pending to send' : ''}');
+  }
+
+  String get perfStarted => _t('Midiendo el rendimiento durante 24 h. Usa la app con normalidad.', 'Measuring performance for 24 h. Use the app as usual.');
+  String get perfStopped => _t('Medición parada: lo medido se ha guardado y enviado.', 'Measurement stopped: what was measured has been saved and sent.');
+  String get perfOnShort => _t('Midiendo el rendimiento', 'Measuring performance');
   String get debugLogRowSub => _t('Para enviarlo si algo falla: anónimo, sin tus datos', "To send it if something fails: anonymous, none of your data");
   String get debugLogSave => _t('Guardar en el móvil', 'Save on the phone');
   String get debugLogSaveSub => _t('Elige dónde (por ejemplo, Descargas)', 'Choose where (e.g. Downloads)');

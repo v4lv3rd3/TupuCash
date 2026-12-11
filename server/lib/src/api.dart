@@ -136,6 +136,7 @@ class Api {
       ..post('/api/sync/push', _authed(_push))
       ..post('/api/sync/pull', _authed(_pull))
       ..post('/api/logs', _authed(_postLogs))
+      ..post('/api/perf', _authed(_postPerf))
       ..get('/api/inflation', _authed(_inflation))
       ..get('/api/jars/<jar>/members', (Request q, String jar) => _authed((q, s) => _members(q, s, jar))(q))
       ..post('/api/jars/<jar>/members', (Request q, String jar) => _authed((q, s) => _addMember(q, s, jar))(q))
@@ -852,6 +853,29 @@ class Api {
     store.addClientLog(s.device,
         appVersion: _str(b, 'app', max: 40, required: false), platform: _str(b, 'platform', max: 120, required: false), lines: lines, errors: errors);
     _note(q).parts.add('registro ${lines.length} líneas · $errors errores');
+    return _json({'ok': true});
+  }
+
+  /// Resúmenes de «Medir el rendimiento» por envío y tamaño de cada uno (JSON) como mucho.
+  static const maxPerfReports = 60, maxPerfReport = 64 * 1024;
+
+  /// Los resúmenes de rendimiento de un dispositivo (anónimos: tiempos, fotogramas, memoria). Se guardan tal cual
+  /// (cada uno, un objeto JSON con tope) para verlos en el panel.
+  Future<Response> _postPerf(Request q, _Session s) async {
+    final b = await _body(q, BodyLimit.normal);
+    final raw = b['reports'];
+    if (raw is! List || raw.isEmpty) throw const ApiError(400, 'bad_request', 'Faltan los resúmenes');
+    if (raw.length > maxPerfReports) throw const ApiError(413, 'too_large');
+    final reports = <String>[];
+    for (final r in raw) {
+      if (r is! Map) throw const ApiError(400, 'bad_request', 'Cada resumen es un objeto');
+      final json = jsonEncode(r);
+      if (json.length > maxPerfReport) throw const ApiError(413, 'too_large');
+      reports.add(json);
+    }
+    store.addPerfReports(s.device,
+        appVersion: _str(b, 'app', max: 40, required: false), platform: _str(b, 'platform', max: 120, required: false), reports: reports);
+    _note(q).parts.add('rendimiento ${reports.length} resúmenes');
     return _json({'ok': true});
   }
 

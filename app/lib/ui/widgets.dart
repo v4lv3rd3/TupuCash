@@ -10,6 +10,7 @@ import '../l10n/sync_strings.dart';
 import '../state/providers.dart';
 import '../state/sharing.dart';
 import 'icons.dart';
+import 'perf_scope.dart';
 import 'theme.dart';
 
 export 'kit.dart';
@@ -293,11 +294,18 @@ abstract final class Breakpoints {
 }
 
 /// Ruta de página de la app: en pantallas anchas la página (con su barra) queda centrada con un ancho máximo
-/// y el resto del fondo, del color de la app.
-MaterialPageRoute<R> appPageRoute<R>({required WidgetBuilder builder, bool fullscreenDialog = false, double maxWidth = 760}) =>
+/// y el resto del fondo, del color de la app. [name]: para «Medir el rendimiento» (en el navegador los nombres de las
+/// clases salen acortados; sin él, el de la clase de la página).
+MaterialPageRoute<R> appPageRoute<R>({required WidgetBuilder builder, bool fullscreenDialog = false, double maxWidth = 760, String? name}) =>
     MaterialPageRoute<R>(
       fullscreenDialog: fullscreenDialog,
-      builder: (c) => ColoredBox(color: T.bg, child: MaxWidth(width: maxWidth, child: builder(c))),
+      builder: (c) {
+        final page = builder(c);
+        return PerfScope(
+          name: name ?? '${page.runtimeType}',
+          child: ColoredBox(color: T.bg, child: MaxWidth(width: maxWidth, child: page)),
+        );
+      },
     );
 
 /// Fila de colores de acento (Ajustes y color de cada hucha).

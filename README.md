@@ -15,11 +15,11 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.20) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.20) · [cómo montarlo](server/README.md) |
-| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.20) |
-| **Panel de administración** web del servidor | ✅ Disponible (0.9.20) |
-| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.20) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
+| **App Android** | ✅ Disponible (0.9.21) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.21) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.21) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.21) |
+| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.21) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
 tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Sincronizar*.

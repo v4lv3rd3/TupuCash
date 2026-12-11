@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/kit.dart';
+import '../ui/otp_field.dart';
 import '../ui/theme.dart';
 import 'admin_strings.dart';
 import 'client.dart';
 import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart';
 import 'pages.dart';
+import 'perf_page.dart';
 import '../platform/open_url.dart';
 import '../ui/app_switch.dart';
 
@@ -121,8 +123,8 @@ class _LoginPageState extends State<LoginPage> {
   String? error;
   bool busy = false;
 
-  /// El servidor ha pedido el código de la verificación en dos pasos.
-  bool needOtp = false;
+  /// El servidor ha pedido el código de la verificación en dos pasos; [recovery]: se escribe uno de recuperación.
+  bool needOtp = false, recovery = false;
 
   Future<void> _go() async {
     if (busy || user.text.trim().isEmpty || pass.text.isEmpty) return;
@@ -204,14 +206,17 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   if (needOtp) ...[
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: otp,
-                      autofocus: true,
-                      keyboardType: TextInputType.text,
-                      autofillHints: const [AutofillHints.oneTimeCode],
-                      textCapitalization: TextCapitalization.characters,
-                      decoration: InputDecoration(labelText: s.tfCodeOrRecovery),
-                      onSubmitted: (_) => _go(),
+                    otpField(otp,
+                        label: recovery ? s.tfRecoveryCode : s.tfCode, recovery: recovery, onSubmitted: (_) => _go()),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () => setState(() {
+                          recovery = !recovery;
+                          otp.clear();
+                        }),
+                        child: Text(recovery ? s.tfUseApp : s.tfUseRecovery),
+                      ),
                     ),
                   ],
                   if (error != null) ...[
@@ -320,6 +325,7 @@ class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
       (Icons.confirmation_number_rounded, s.invites, () => InvitesPage(client: widget.client)),
       (Icons.backup_rounded, s.backups, () => BackupsPage(client: widget.client)),
       (Icons.bug_report_rounded, s.errorsShort, () => ErrorsPage(client: widget.client)),
+      (Icons.speed_rounded, s.perf, () => PerfPage(client: widget.client)),
       (Icons.tune_rounded, s.settings, () => SettingsPage(client: widget.client)),
       (Icons.history_rounded, s.audit, () => AuditPage(client: widget.client)),
     ];

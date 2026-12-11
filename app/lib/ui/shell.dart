@@ -24,6 +24,7 @@ import 'more.dart';
 import 'quick_entry.dart';
 import 'reports.dart';
 import 'app_switch.dart';
+import 'perf_scope.dart';
 import 'theme.dart';
 import 'guided_tours.dart';
 import 'today.dart';
@@ -111,7 +112,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
         _openQuick();
         return true;
       case '/':
-        Navigator.push(context, appPageRoute(builder: (_) => const SearchPage()));
+        Navigator.push(context, appPageRoute(name: 'SearchPage', builder: (_) => const SearchPage()));
         return true;
     }
     return false;
@@ -250,6 +251,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
           excludeSemantics: true,
           child: InkResponse(
             onTap: () {
+              if (i != index) perfScreen('pestaña ${const ['Hoy', 'Saldo', 'Presupuesto', 'Informes', 'Más'][i]}');
               setState(() => index = i);
               ref.read(shellTabProvider.notifier).set(i);
             },

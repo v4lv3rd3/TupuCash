@@ -677,7 +677,7 @@ class TutorialsPage extends ConsumerWidget {
           onTap: onTap,
         );
     void read(Guide g) =>
-        Navigator.push(context, appPageRoute(builder: (_) => TutorialPage(steps: g.steps, finishLabel: t.done, title: g.title)));
+        Navigator.push(context, appPageRoute(name: 'TutorialPage', builder: (_) => TutorialPage(steps: g.steps, finishLabel: t.done, title: g.title)));
     Future<void> open(Guide g) async {
       final tour = tourFor(context, g, simple: simple);
       if (tour == null) return read(g);

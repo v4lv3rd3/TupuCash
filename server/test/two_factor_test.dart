@@ -32,6 +32,7 @@ void main() {
     final t = DateTime.fromMillisecondsSinceEpoch(1111111109 * 1000);
     expect(Totp.verify(secret, '081804', t), 1111111109 ~/ 30);
     expect(Totp.verify(secret, '081804', t, lastStep: 1111111109 ~/ 30), isNull, reason: 'no vale dos veces');
+    expect(Totp.verify(secret, '081 804', t), 1111111109 ~/ 30, reason: 'la app y el panel lo mandan en dos grupos');
     expect(Totp.verify(secret, '000000', t), isNull);
     expect(Totp.verify(secret, 'abc', t), isNull);
     expect(Totp.uri(secret, 'ana'), startsWith('otpauth://totp/TupuCash:ana?secret=$secret'));

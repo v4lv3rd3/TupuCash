@@ -366,4 +366,31 @@ void main() {
     expect(await balance(fund), 90000);
     expect(await inv.cleanupOrphans(), 0);
   });
+
+  test('deslizar en Saldo: hay precios que seguir, se fuerzan y se cuentan los que fallan sin parar en el primero', () async {
+    expect(await inv.hasTrackedPrices(), isFalse, reason: 'sin fondos configurados no hay nada que descargar');
+    await inv.setupFund(accountId: fund, name: 'S&P500', isinOrSymbol: 'IE00BYX5MX67', units: 10, asOf: '2026-11-01');
+    expect(await inv.hasTrackedPrices(), isTrue);
+    final before = src.histories;
+    expect(await inv.refreshAllCounting(force: true), 0);
+    expect(src.histories, greaterThan(before), reason: 'forzado: descarga aunque no hayan pasado 12 h');
+    // Otro fondo cuya fuente falla: se cuenta y el resto sigue.
+    final other = await repo.createAccount(jarId: jar, name: 'Otro', group: 'investment', currency: 'EUR', openingMinor: 1000, locale: 'es');
+    await inv.setupFund(accountId: other, name: 'Otro', isinOrSymbol: 'IE00BYX5MX67', units: 1, asOf: '2026-11-01');
+    final broken = Investments(repo, source: _BrokenSource());
+    expect(await broken.refreshAllCounting(force: true), 2);
+    // Con el precio puesto a mano (sin descarga automática) no cuenta como seguido.
+    await db.customStatement('UPDATE assets SET auto_price = 0');
+    expect(await inv.hasTrackedPrices(), isFalse);
+  });
+}
+
+/// Una fuente sin red: todo falla.
+class _BrokenSource implements PriceSource {
+  @override
+  Future<List<PriceQuote>> search(String q, {String? currency, bool crypto = false}) => throw Exception('sin red');
+  @override
+  Future<List<(DateTime, double)>> fxHistory(String from, String to, DateTime start) => throw Exception('sin red');
+  @override
+  Future<List<(DateTime, double)>> history(String symbol, DateTime from) => throw Exception('sin red');
 }

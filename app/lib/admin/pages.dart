@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/kit.dart';
+import '../ui/otp_field.dart';
 import '../ui/theme.dart';
 import 'admin_strings.dart';
 import 'app.dart' show adminAccent;
@@ -243,14 +244,19 @@ Future<V?> choose<V>(
 }
 
 /// Diálogo con campos de texto; devuelve los valores o null si se cancela.
+/// [header] va encima de los campos y [extra] debajo. Los campos de [codes] son el código de la verificación en dos
+/// pasos (teclado numérico, «123 456»); si su valor es true, con un botón para escribir un código de recuperación.
 Future<List<String>?> askFields(
   BuildContext context,
   String title,
   List<(String label, bool secret, String initial)> fields, {
   String? ok,
   Widget Function(StateSetter set)? extra,
+  Widget? header,
+  Map<int, bool> codes = const {},
 }) {
   final ctrls = [for (final f in fields) TextEditingController(text: f.$3)];
+  final recovery = {for (final i in codes.keys) i: false};
   final s = context.a;
   return showDialog<List<String>>(
     context: context,
@@ -263,18 +269,40 @@ Future<List<String>?> askFields(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              ?header,
               for (var i = 0; i < fields.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: TextField(
-                    controller: ctrls[i],
-                    autofocus: i == 0,
-                    obscureText: fields[i].$2,
-                    decoration: InputDecoration(labelText: fields[i].$1),
-                    onSubmitted: i == fields.length - 1
-                        ? (_) => Navigator.pop(ctx, [for (final c in ctrls) c.text.trim()])
-                        : null,
-                  ),
+                  child: codes.containsKey(i)
+                      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          otpField(ctrls[i],
+                              label: recovery[i]! ? s.tfRecoveryCode : fields[i].$1,
+                              recovery: recovery[i]!,
+                              autofocus: i == 0,
+                              onSubmitted: i == fields.length - 1
+                                  ? (_) => Navigator.pop(ctx, [for (final c in ctrls) c.text.trim()])
+                                  : null),
+                          if (codes[i]!)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                onPressed: () => set(() {
+                                  recovery[i] = !recovery[i]!;
+                                  ctrls[i].clear();
+                                }),
+                                child: Text(recovery[i]! ? s.tfUseApp : s.tfUseRecovery),
+                              ),
+                            ),
+                        ])
+                      : TextField(
+                          controller: ctrls[i],
+                          autofocus: i == 0,
+                          obscureText: fields[i].$2,
+                          decoration: InputDecoration(labelText: fields[i].$1),
+                          onSubmitted: i == fields.length - 1
+                              ? (_) => Navigator.pop(ctx, [for (final c in ctrls) c.text.trim()])
+                              : null,
+                        ),
                 ),
               if (extra != null) extra(set),
             ],

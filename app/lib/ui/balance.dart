@@ -154,12 +154,12 @@ class BalancePage extends ConsumerWidget {
 
     final list = SafeArea(
       bottom: false,
-      child: SyncRefresh(child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+      child: SyncRefresh(prices: true, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
         Row(children: [
           Expanded(child: Text(s.balanceTab, style: T.tx(26, FontWeight.w800, T.text).copyWith(letterSpacing: -0.5))),
           const PrivacyButton(),
           TextButton(
-            onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => const EditSectionsPage())),
+            onPressed: () => Navigator.push(context, appPageRoute(name: 'EditSectionsPage', builder: (_) => const EditSectionsPage())),
             child: Text(s.edit, style: T.tx(15, FontWeight.w700, a.color)),
           ),
         ]),
@@ -241,7 +241,7 @@ class AccountRow extends ConsumerWidget {
     return InkWell(
       onTap: () => wide
           ? ref.read(selectedAccountProvider.notifier).set(ac.id)
-          : Navigator.push(context, appPageRoute(builder: (_) => AccountPage(accountId: ac.id))),
+          : Navigator.push(context, appPageRoute(name: 'AccountPage', builder: (_) => AccountPage(accountId: ac.id))),
       child: Ink(
         color: selected ? context.accent.container.withValues(alpha: 0.5) : null,
         child: Padding(

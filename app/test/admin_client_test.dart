@@ -94,10 +94,23 @@ void main() {
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNWidgets(3), reason: 'aparece el campo del código');
+    // El código: teclado numérico y en dos grupos (en 0.9.20 salía el teclado de letras).
+    final code = tester.widget<TextField>(find.byType(TextField).at(2));
+    expect(code.keyboardType, TextInputType.number);
+    await tester.enterText(find.byType(TextField).at(2), '123456');
+    expect(find.text('123 456'), findsOneWidget);
+    // Con «Usar un código de recuperación», teclado de letras y «ABCDE-FGHJK»; y se puede volver.
+    await tester.tap(find.text('Use a recovery code'));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField).at(2)).keyboardType, TextInputType.text);
+    await tester.enterText(find.byType(TextField).at(2), 'abcdefghjk');
+    expect(find.text('ABCDE-FGHJK'), findsOneWidget);
+    await tester.tap(find.text('Use the app code'));
+    await tester.pump();
     await tester.enterText(find.byType(TextField).at(2), '123456');
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
-    expect((lastBody as Map)['otp'], '123456');
+    expect((lastBody as Map)['otp'], '123 456', reason: 'el servidor quita los espacios');
     expect(find.text('Client'), findsWidgets, reason: 'dentro de la app se vuelve con «Cliente» (la prueba va en inglés)');
   });
 }

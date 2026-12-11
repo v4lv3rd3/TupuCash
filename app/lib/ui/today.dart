@@ -79,7 +79,7 @@ class TodayPage extends ConsumerWidget {
               excludeSemantics: true,
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
-                onTap: () => Navigator.push(context, appPageRoute(maxWidth: 1200, builder: (_) => const CalendarPage())),
+                onTap: () => Navigator.push(context, appPageRoute(maxWidth: 1200, name: 'CalendarPage', builder: (_) => const CalendarPage())),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
                   child: Row(children: [
@@ -105,7 +105,7 @@ class TodayPage extends ConsumerWidget {
           const PrivacyButton(),
           IconButton(
             tooltip: s.searchTxns,
-            onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => const SearchPage())),
+            onPressed: () => Navigator.push(context, appPageRoute(name: 'SearchPage', builder: (_) => const SearchPage())),
             icon: const Icon(Icons.search_rounded, size: 26),
           ),
         ]),

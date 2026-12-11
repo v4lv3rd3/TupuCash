@@ -170,7 +170,7 @@ class _ReportCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(22),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.push(context, appPageRoute(builder: (_) => ReportPage(type: type))),
+        onTap: () => Navigator.push(context, appPageRoute(name: 'ReportPage', builder: (_) => ReportPage(type: type))),
         child: SizedBox(
           height: 150,
           child: Padding(
@@ -871,7 +871,7 @@ class _ReportPageState extends ConsumerState<ReportPage> {
               Text(s.inflReportOff, textAlign: TextAlign.center, style: T.tx(14, FontWeight.w500, T.textDim)),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: () => Navigator.push(context, appPageRoute(builder: (_) => const InflationPage())),
+                onPressed: () => Navigator.push(context, appPageRoute(name: 'InflationPage', builder: (_) => const InflationPage())),
                 child: Text(s.inflTitle),
               ),
             ]),
@@ -1436,7 +1436,7 @@ class _CategoryList extends StatelessWidget {
         child: Column(children: [
           for (final r in rows)
             InkWell(
-              onTap: () => Navigator.push(context, appPageRoute(builder: (_) => CategoryDetailPage(row: r, period: period, accountIds: accountIds))),
+              onTap: () => Navigator.push(context, appPageRoute(name: 'CategoryDetailPage', builder: (_) => CategoryDetailPage(row: r, period: period, accountIds: accountIds))),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 child: Row(children: [

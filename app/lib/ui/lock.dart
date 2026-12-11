@@ -528,7 +528,7 @@ class PinPad extends StatelessWidget {
 }
 
 /// Elegir un PIN nuevo (dos veces). Devuelve el PIN o null.
-Future<String?> askNewPin(BuildContext context) => Navigator.push<String>(context, appPageRoute(builder: (_) => const _NewPinPage()));
+Future<String?> askNewPin(BuildContext context) => Navigator.push<String>(context, appPageRoute(name: 'NewPinPage', builder: (_) => const _NewPinPage()));
 
 class _NewPinPage extends StatefulWidget {
   const _NewPinPage();

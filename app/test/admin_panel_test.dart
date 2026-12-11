@@ -91,6 +91,38 @@ void main() {
                   'reports': 3, 'errors': 4, 'unseen': 2, 'last': now},
               ],
             },
+          ('GET', 'perf') => {
+              'devices': [
+                {'deviceId': 'd1', 'device': 'Safari en iPhone', 'platform': 'web', 'user': 'luis.garcia.martinez', 'app': '0.9.21',
+                  'reports': 12, 'last': now},
+              ],
+            },
+          ('GET', 'perf/d1') => {
+              'reports': [
+                for (var i = 0; i < 3; i++)
+                  {
+                    'receivedAt': now, 'app': '0.9.21', 'platform': 'web',
+                    'report': {
+                      'v': 1, 'from': now - (i + 1) * 300000, 'to': now - i * 300000,
+                      'context': {'app': '0.9.21', 'os': 'web', 'pwa': true, 'renderer': 'canvaskit (js)', 'screen': '390×844', 'dpr': 3,
+                        'cores': 6, 'userAgent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'},
+                      'timings': {
+                        'arranque desde la carga': {'n': 1, 'p50': 4210, 'p90': 4210, 'max': 4210},
+                        'sync': {'n': 4, 'p50': 820, 'p90': 1900, 'max': 2300},
+                        'pantalla:pestaña Saldo': {'n': 6, 'p50': 180, 'p90': 420, 'max': 610},
+                        'pantalla:AccountPage': {'n': 3, 'p50': 95, 'p90': 140, 'max': 160},
+                        'db:select': {'n': 900, 'p50': 1.2, 'p90': 6.5, 'max': 88},
+                        'db:transacción': {'n': 12, 'p50': 30, 'p90': 120, 'max': 260},
+                      },
+                      'frames': {'n': 5400, 'slow': 640, 'verySlow': 120, 'build': {'p90': 9.5}, 'raster': {'p90': 21}, 'total': {'p90': 28, 'max': 410}},
+                      'memory': {'kind': null, 'samples': []},
+                      'storage': 18400000,
+                      'counters': {'reinicios tras segundo plano': 1},
+                      'events': ['20:58:01 pantalla pestaña Saldo 610 ms', '20:58:30 db transacción 260 ms'],
+                    },
+                  },
+              ],
+            },
           ('GET', 'settings') => {
               'settings': {
                 'registration': {'value': '0', 'fromEnv': false},
@@ -170,7 +202,7 @@ void main() {
 
       final wide = w >= 900;
       if (wide) expect(find.text('Cliente'), findsOneWidget, reason: 'cambiar al cliente web, abajo del menú');
-      for (final section in ['Usuarios', 'Huchas', 'Invitaciones', 'Copias', 'Errores', 'Configuración', 'Registro']) {
+      for (final section in ['Usuarios', 'Huchas', 'Invitaciones', 'Copias', 'Errores', 'Rendimiento', 'Configuración', 'Registro']) {
         if (!wide) {
           await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));
           await settle();
@@ -178,6 +210,20 @@ void main() {
         await tester.tap(find.text(section).last);
         await settle();
         await shot(section.toLowerCase());
+        if (section == 'Rendimiento') {
+          // Lo medido en un iPhone: fotogramas, tiempos, pantallas, base de datos, memoria (Safari no la da) y lo lento.
+          await tester.tap(find.textContaining('Safari en iPhone'));
+          await settle();
+          expect(find.textContaining('11 % lentos'), findsOneWidget);
+          await shot('rendimiento-detalle');
+          final list = find.descendant(of: find.byType(AlertDialog), matching: find.byType(Scrollable)).first;
+          await tester.scrollUntilVisible(find.textContaining('pestaña Saldo: 18'), 150, scrollable: list);
+          await tester.scrollUntilVisible(find.textContaining('Safari y Firefox no lo dan'), 150, scrollable: list);
+          await settle();
+          await shot('rendimiento-detalle-abajo');
+          await tester.tap(find.text('Cerrar'));
+          await settle();
+        }
       }
       // «Atrás» del navegador (o el gesto de Android): vuelve a la sección anterior en vez de salir; con el menú abierto,
       // lo cierra.

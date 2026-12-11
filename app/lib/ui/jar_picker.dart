@@ -213,7 +213,7 @@ Future<void> showJarPicker(BuildContext context, WidgetRef ref) async {
   if (r == '__new__') {
     await createJarFlow(context, ref);
   } else if (r == '__manage__') {
-    await Navigator.push(context, appPageRoute(builder: (_) => const JarsPage()));
+    await Navigator.push(context, appPageRoute(name: 'JarsPage', builder: (_) => const JarsPage()));
   } else if (r != current) {
     await ref.read(settingsProvider.notifier).setJar(r);
   }

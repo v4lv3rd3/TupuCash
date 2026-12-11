@@ -435,6 +435,27 @@ void main() {
       expect((await login('192.168.1.7', proto: 'http')).headers['set-cookie'], isNot(contains('Secure')));
     });
   });
+
+  test('rendimiento en el panel: el identificador del dispositivo no puede meter nada en la cabecera de la descarga', () async {
+    store.addUser('u1', 'ana', PasswordHasher.fast.hash('contraseña1'), admin: true);
+    final admin = AdminApi(store,
+        settings: ServerSettings(store), backups: Backups(store, '${dir.path}/b'), dataDir: dir.path, hasher: PasswordHasher.fast, secureCookie: false);
+    final login = await admin.handler(Request('POST', Uri.parse('http://x/admin/api/login'),
+        body: jsonEncode({'username': 'ana', 'password': 'contraseña1'}),
+        headers: {'content-type': 'application/json', AdminApi.csrfHeader: '1'}));
+    expect(login.statusCode, 200);
+    final cookie = login.headers['set-cookie']!.split(';').first;
+    for (final bad in ['a%0d%0aSet-Cookie:%20x=1', 'a%22%3B%20x', '..%2f..%2fetc', 'x' * 80]) {
+      final r = await admin.handler(Request('GET', Uri.parse('http://x/admin/api/perf/$bad/download'),
+          headers: {'cookie': cookie, AdminApi.csrfHeader: '1'}));
+      expect(r.statusCode, 404, reason: bad);
+      expect(r.headers['content-disposition'], isNull);
+    }
+    final ok = await admin.handler(Request('GET', Uri.parse('http://x/admin/api/perf/0b7c1e2a-1111-2222-3333-444455556666/download'),
+        headers: {'cookie': cookie, AdminApi.csrfHeader: '1'}));
+    expect(ok.statusCode, 200);
+    expect(ok.headers['content-disposition'], 'attachment; filename="TupuCash-rendimiento-0b7c1e2a-${DateTime.now().toIso8601String().substring(0, 10)}.json"');
+  });
 }
 
 Future<String> _login(Api api, [String device = 'móvil', String password = 'contraseña1']) async {

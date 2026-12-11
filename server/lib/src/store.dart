@@ -63,7 +63,7 @@ class Store {
   factory Store.open(String path) => Store(sqlite3.open(path));
   factory Store.memory() => Store(sqlite3.openInMemory());
 
-  static const schemaVersion = 5;
+  static const schemaVersion = 6;
 
   void _migrate() {
     final v = db.select('PRAGMA user_version').first.values.first as int;
@@ -141,6 +141,17 @@ class Store {
         ALTER TABLE users ADD COLUMN totp_skipped INTEGER NOT NULL DEFAULT 0;
       ''');
       db.execute('PRAGMA user_version = 5');
+    }
+    if (v < 6) {
+      // «Medir el rendimiento»: los resúmenes que envían las apps (anónimos: tiempos, fotogramas y memoria).
+      db.execute('''
+        CREATE TABLE client_perf (
+          id TEXT PRIMARY KEY, user_id TEXT NOT NULL, device_id TEXT NOT NULL, received_at INTEGER NOT NULL,
+          app_version TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '', data TEXT NOT NULL
+        );
+        CREATE INDEX client_perf_device ON client_perf(device_id, received_at);
+      ''');
+      db.execute('PRAGMA user_version = 6');
     }
     // «Época» de los datos: cambia al recuperar una copia, para que los dispositivos lo noten y vuelvan a subir lo suyo.
     db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', ?)", [newId()]);
@@ -248,6 +259,56 @@ class Store {
 
   void deleteLogs(String deviceId) => db.execute('DELETE FROM client_logs WHERE device_id = ?', [deviceId]);
 
+  // ───────────── Rendimiento de las apps («Medir el rendimiento») ─────────────
+
+  /// Cuánto se guardan y cuántos resúmenes por dispositivo como mucho (uno cada 5 minutos: unas 48 h de medir).
+  static const perfDays = 30, perfPerDevice = 600;
+
+  /// Guarda los resúmenes (ya comprobados y en JSON) de un envío.
+  void addPerfReports(Device d, {required String appVersion, required String platform, required List<String> reports}) {
+    transaction(() {
+      final now = _now();
+      for (final r in reports) {
+        db.execute(
+            'INSERT INTO client_perf (id, user_id, device_id, received_at, app_version, platform, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [newId(), d.userId, d.id, now, appVersion, platform, r]);
+      }
+      db.execute('DELETE FROM client_perf WHERE received_at < ?', [now - perfDays * 86400000]);
+      db.execute('''
+        DELETE FROM client_perf WHERE device_id = ? AND id NOT IN (
+          SELECT id FROM client_perf WHERE device_id = ? ORDER BY received_at DESC, rowid DESC LIMIT ?)''', [d.id, d.id, perfPerDevice]);
+    });
+  }
+
+  /// Por dispositivo: quién, qué app y sistema, cuántos resúmenes y el último.
+  List<Map<String, Object?>> perfDevices() => [
+        for (final r in db.select('''
+          SELECT p.device_id, d.name AS device, u.username, COUNT(*) AS reports, MAX(p.received_at) AS last,
+                 (SELECT app_version FROM client_perf x WHERE x.device_id = p.device_id ORDER BY received_at DESC LIMIT 1) AS app,
+                 (SELECT platform FROM client_perf x WHERE x.device_id = p.device_id ORDER BY received_at DESC LIMIT 1) AS platform
+          FROM client_perf p LEFT JOIN devices d ON d.id = p.device_id LEFT JOIN users u ON u.id = p.user_id
+          GROUP BY p.device_id ORDER BY last DESC'''))
+          {
+            'deviceId': r['device_id'],
+            'device': r['device'] ?? '',
+            'user': r['username'] ?? '',
+            'app': r['app'] ?? '',
+            'platform': r['platform'] ?? '',
+            'reports': r['reports'],
+            'last': r['last'],
+          },
+      ];
+
+  /// Los resúmenes de un dispositivo, del más nuevo al más viejo.
+  List<Map<String, Object?>> perfReports(String deviceId, {int limit = 600}) => [
+        for (final r in db.select(
+            'SELECT received_at, app_version, platform, data FROM client_perf WHERE device_id = ? ORDER BY received_at DESC, rowid DESC LIMIT ?',
+            [deviceId, limit]))
+          {'receivedAt': r['received_at'], 'app': r['app_version'], 'platform': r['platform'], 'report': jsonDecode(r['data'] as String)},
+      ];
+
+  void deletePerf(String deviceId) => db.execute('DELETE FROM client_perf WHERE device_id = ?', [deviceId]);
+
   int unseenLogErrors() => db.select('SELECT COALESCE(SUM(errors), 0) AS n FROM client_logs WHERE seen_at IS NULL').first['n'] as int;
 
   // ───────────── Usuarios y dispositivos ─────────────
@@ -335,6 +396,7 @@ class Store {
     if (ok) {
       transaction(() {
         db.execute('DELETE FROM client_logs WHERE device_id = ?', [id]);
+        db.execute('DELETE FROM client_perf WHERE device_id = ?', [id]);
         db.execute('DELETE FROM devices WHERE id = ?', [id]);
       });
     }
@@ -470,6 +532,7 @@ class Store {
       db.execute('DELETE FROM rows WHERE scope = ?', [Scope.user(userId)]);
       db.execute('DELETE FROM devices WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM client_logs WHERE user_id = ?', [userId]);
+      db.execute('DELETE FROM client_perf WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM admin_sessions WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM users WHERE id = ?', [userId]);
     });

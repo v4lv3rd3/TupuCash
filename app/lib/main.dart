@@ -20,6 +20,9 @@ import 'data/price_source.dart';
 import 'data/repository.dart';
 import 'data/txn_extras.dart';
 import 'state/notifications.dart';
+import 'state/perf_provider.dart';
+import 'core/perf.dart';
+import 'platform/perf_probe.dart';
 import 'state/providers.dart';
 import 'sync/background.dart';
 import 'ui/lock.dart';
@@ -43,6 +46,7 @@ Future<R?> _safe<R>(String what, Future<R> Function() f) async {
 }
 
 Future<void> main() async {
+  final boot = Stopwatch()..start(); // el arranque, para «Medir el rendimiento»
   WidgetsFlutterBinding.ensureInitialized();
   // Cliente web: sin sesión, primero la página de entrada.
   if (await webNeedsSignIn()) return;
@@ -154,6 +158,16 @@ Future<void> main() async {
     ],
     child: const TupuCashApp(),
   ));
+  // Arranque: hasta el primer fotograma pintado (y, en el navegador, desde que empezó a cargarse la página).
+  unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) {
+    PerfStartup.fromMain = boot.elapsedMilliseconds.toDouble();
+    PerfStartup.fromLoad = msSinceLoad();
+    if (Perf.active) {
+      Perf.time('arranque', PerfStartup.fromMain!);
+      if (PerfStartup.fromLoad != null) Perf.time('arranque desde la carga', PerfStartup.fromLoad!);
+      PerfStartup.fromMain = PerfStartup.fromLoad = null;
+    }
+  }));
 }
 
 class TupuCashApp extends ConsumerStatefulWidget {
@@ -198,6 +212,8 @@ class _TupuCashAppState extends ConsumerState<TupuCashApp> with WidgetsBindingOb
   Widget build(BuildContext context) {
     // La inflación vive desde el arranque: así oye cada sincronización y trae los datos nuevos cuando tocan.
     ref.listen(inflationProvider, (_, _) {});
+    // «Medir el rendimiento» (si está activo, sigue al abrir la app hasta que pasan sus 24 h).
+    ref.listen(perfProvider, (_, _) {});
     final settings = ref.watch(settingsProvider);
     if (Money.hidden != settings.privacy) {
       Money.hidden = settings.privacy;

@@ -22,13 +22,27 @@ Future<bool> adminEnableTwoFactor(BuildContext context, AdminClient client) asyn
     context,
     s.tfTitle,
     [(s.tfCode, false, '')],
-    extra: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    codes: const {0: false},
+    header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(s.tfScan, style: T.tx(13, FontWeight.w500, T.textDim)),
       const SizedBox(height: 12),
       Center(child: QrView(uri, size: 180)),
       const SizedBox(height: 8),
-      SelectableText('${s.tfKey}: $grouped', style: T.tx(13, FontWeight.w700, T.text)),
+      SelectableText('${s.tfKey}: $grouped', textAlign: TextAlign.center, style: T.tx(13, FontWeight.w700, T.text)),
       const SizedBox(height: 8),
+      Center(
+        child: Builder(
+          builder: (ctx) => OutlinedButton.icon(
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            label: Text(s.tfCopyKey),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: secret));
+              ScaffoldMessenger.of(ctx).showSnackBar(notice(s.tfKeyCopied, kind: NoticeKind.success));
+            },
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
     ]),
   );
   if (code == null || code[0].isEmpty || !context.mounted) return false;
@@ -60,7 +74,7 @@ Future<bool> adminEnableTwoFactor(BuildContext context, AdminClient client) asyn
 
 Future<bool> adminDisableTwoFactor(BuildContext context, AdminClient client) async {
   final s = context.a;
-  final r = await askFields(context, s.tfTitle, [(s.tfPassword, true, ''), (s.tfCodeOrRecovery, false, '')]);
+  final r = await askFields(context, s.tfTitle, [(s.tfPassword, true, ''), (s.tfCode, false, '')], codes: const {1: true});
   if (r == null || r[0].isEmpty || r[1].isEmpty || !context.mounted) return false;
   return await run(context, () => client.post('me/2fa/disable', {'password': r[0], 'otp': r[1]})) != null;
 }

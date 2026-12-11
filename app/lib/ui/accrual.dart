@@ -100,7 +100,7 @@ class RemunerationRow extends ConsumerWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: a.color.withValues(alpha: 0.25))),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => Navigator.push(context, appPageRoute(builder: (_) => const RemunerationPage())),
+          onTap: () => Navigator.push(context, appPageRoute(name: 'RemunerationPage', builder: (_) => const RemunerationPage())),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
             child: Row(children: [
@@ -193,7 +193,7 @@ class RemunerationPage extends ConsumerWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: a.color.withValues(alpha: 0.5))),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => Navigator.push(context, appPageRoute(builder: (_) => const RemunerationCalcPage())),
+            onTap: () => Navigator.push(context, appPageRoute(name: 'RemunerationCalcPage', builder: (_) => const RemunerationCalcPage())),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
               child: Row(children: [
@@ -316,7 +316,7 @@ Future<void> showAccrualSheet(BuildContext context, InterestAccrual a) {
           OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(ctx);
-              Navigator.push(context, appPageRoute(builder: (_) => RemunerationCalcPage(focusAccountId: a.account.id)));
+              Navigator.push(context, appPageRoute(name: 'RemunerationCalcPage', builder: (_) => RemunerationCalcPage(focusAccountId: a.account.id)));
             },
             icon: const Icon(Icons.calculate_rounded),
             label: Text(s.calcSimulate),

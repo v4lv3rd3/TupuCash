@@ -15,6 +15,7 @@ import '../core/debug_log.dart';
 import '../data/updates.dart' show appVersion, updateRepo;
 import '../l10n/strings.dart';
 import '../l10n/sync_strings.dart';
+import '../state/perf_provider.dart';
 import '../state/providers.dart';
 import '../state/sync_provider.dart';
 import 'theme.dart';
@@ -131,6 +132,8 @@ Future<void> showDebugLogSheet(BuildContext context, WidgetRef ref) {
             const SizedBox(height: 6),
             Text(s.debugLogSub, style: T.tx(12, FontWeight.w500, T.textDim)),
             const SizedBox(height: 14),
+            const PerfSwitch(),
+            const SizedBox(height: 8),
             option(ctx, Icons.save_alt_rounded, s.debugLogSave, s.debugLogSaveSub, () async {
               // En el navegador, se descarga.
               if (kIsWeb) {
@@ -174,4 +177,35 @@ Future<void> showDebugLogSheet(BuildContext context, WidgetRef ref) {
       ),
     ),
   );
+}
+
+/// «Medir el rendimiento» (24 h; se apaga sola). Dentro del registro de depuración.
+class PerfSwitch extends ConsumerWidget {
+  const PerfSwitch({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.s;
+    final st = ref.watch(perfProvider);
+    final on = st.until != null;
+    final server = ref.watch(syncProvider.select((x) => x.connected));
+    return Material(
+      color: T.surf2,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: SwitchListTile(
+        secondary: Icon(Icons.speed_rounded, color: context.accent.light),
+        title: Text(s.perfTitle, style: T.tx(15, FontWeight.w700, T.text)),
+        subtitle: Text(on ? s.perfOnSub(st.until!, st.pending, st.sent) : s.perfOffSub(server),
+            style: T.tx(12, FontWeight.w500, T.textDim)),
+        value: on,
+        onChanged: (v) async {
+          final messenger = ScaffoldMessenger.maybeOf(context);
+          final n = ref.read(perfProvider.notifier);
+          v ? await n.start() : await n.stop();
+          messenger?.showSnackBar(notice(v ? s.perfStarted : s.perfStopped, kind: NoticeKind.success));
+        },
+      ),
+    );
+  }
 }

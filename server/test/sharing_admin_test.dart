@@ -397,4 +397,59 @@ void main() {
     expect(IpAllow.parse('any').allows(InternetAddress('8.8.8.8')), isTrue);
     expect(() => IpAllow.parse('300.1.1.1'), throwsFormatException);
   });
+
+  test('rendimiento: cada app envía sus resúmenes, el panel los ve, descarga y borra; con topes', () async {
+    final ana = await setupAna();
+    final luis = await user(ana, 'luis');
+    Map<String, Object?> rep(int i) => {
+          'v': 1, 'from': i, 'to': i + 1, 'context': {'os': 'web', 'pwa': true},
+          'timings': {'pantalla:Saldo': {'n': 1, 'p50': 120, 'p90': 300, 'max': 410}},
+          'frames': {'n': 100, 'slow': 3, 'verySlow': 1}, 'memory': {'kind': null, 'samples': []}, 'events': ['x'],
+        };
+    var (s, b) = await luis.call('POST', '/api/perf', {'app': '0.9.21', 'platform': 'web', 'reports': [rep(1), rep(2)]});
+    expect(s, 200, reason: '$b');
+    // Sin sesión, vacío, demasiados, no objetos o uno enorme: no.
+    (s, _) = await anon.call('POST', '/api/perf', {'reports': [rep(1)]});
+    expect(s, 401);
+    (s, _) = await luis.call('POST', '/api/perf', {'reports': []});
+    expect(s, 400);
+    (s, _) = await luis.call('POST', '/api/perf', {'reports': [for (var i = 0; i < Api.maxPerfReports + 1; i++) rep(i)]});
+    expect(s, 413);
+    (s, _) = await luis.call('POST', '/api/perf', {'reports': ['texto']});
+    expect(s, 400);
+    (s, _) = await luis.call('POST', '/api/perf', {'reports': [{'events': ['x' * (Api.maxPerfReport + 1)]}]});
+    expect(s, 413);
+
+    final p = P(admin.handler);
+    await p.call('POST', '/admin/api/login', {'username': 'ana', 'password': 'contraseña1'});
+    (s, b) = await p.call('GET', '/admin/api/perf');
+    final d = (b['devices'] as List).single as Map;
+    expect((d['user'], d['app'], d['platform'], d['reports']), ('luis', '0.9.21', 'web', 2));
+    final dev = d['deviceId'] as String;
+    (s, b) = await p.call('GET', '/admin/api/perf/$dev');
+    final reports = b['reports'] as List;
+    expect(reports, hasLength(2));
+    expect(((reports.first as Map)['report'] as Map)['from'], 2, reason: 'el más nuevo primero');
+    // Descarga: un JSON con todo.
+    final r = await admin.handler(Request('GET', Uri.parse('http://x/admin/api/perf/$dev/download'),
+        headers: {'cookie': '${AdminApi.cookieName}=${p.cookie}', AdminApi.csrfHeader: '1'}));
+    expect(r.statusCode, 200);
+    expect(r.headers['content-disposition'], contains('attachment'));
+    expect((jsonDecode(await r.readAsString()) as Map)['reports'], hasLength(2));
+    // Sin sesión del panel, nada.
+    (s, _) = await P(admin.handler).call('GET', '/admin/api/perf');
+    expect(s, 401);
+    (s, _) = await p.call('DELETE', '/admin/api/perf/$dev');
+    expect(s, 200);
+    expect(store.perfDevices(), isEmpty);
+
+    // Como mucho [Store.perfPerDevice] por dispositivo (los más nuevos).
+    for (var i = 0; i < Store.perfPerDevice + 40; i += Api.maxPerfReports) {
+      await luis.call('POST', '/api/perf', {'reports': [for (var j = i; j < i + Api.maxPerfReports; j++) rep(j)]});
+    }
+    expect(store.perfDevices().single['reports'], Store.perfPerDevice);
+    // Al borrar el usuario, se van con él.
+    store.deleteUser(store.userByName('luis')!.id);
+    expect(store.perfDevices(), isEmpty);
+  });
 }

@@ -353,7 +353,7 @@ class _RemunerationCalcPageState extends ConsumerState<RemunerationCalcPage> {
               : ListTile(
                   title: Text(s.calcInflationOff, style: T.tx(13, FontWeight.w500, T.textDim)),
                   trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.push(context, appPageRoute(builder: (_) => const InflationPage())),
+                  onTap: () => Navigator.push(context, appPageRoute(name: 'InflationPage', builder: (_) => const InflationPage())),
                 ),
         ),
       ],

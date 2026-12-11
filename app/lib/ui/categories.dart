@@ -19,7 +19,7 @@ class IconPickerPage extends StatefulWidget {
   const IconPickerPage({super.key, this.current, required this.color});
 
   static Future<String?> pick(BuildContext context, {String? current, required Color color}) =>
-      Navigator.push<String>(context, appPageRoute(builder: (_) => IconPickerPage(current: current, color: color)));
+      Navigator.push<String>(context, appPageRoute(name: 'IconPickerPage', builder: (_) => IconPickerPage(current: current, color: color)));
 
   @override
   State<IconPickerPage> createState() => _IconPickerPageState();
