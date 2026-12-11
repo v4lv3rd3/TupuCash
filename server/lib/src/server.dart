@@ -25,13 +25,19 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
   final settings = ServerSettings(store, fixed: cfg.fixedSettings);
   final log = ServerLog(level: settings.logLevel);
   final proxies = IpAllow.parse(cfg.trustedProxies);
+  final allow = IpAllow.parse(cfg.adminAllow);
+  final clientWeb = cfg.clientWebDir ?? _bundledWeb('client');
   final api = Api(store,
       settings: settings,
       log: log,
       setupAllow: IpAllow.parse(ServerConfig.env('SETUP_ALLOW') ?? 'private'),
       trustedProxies: proxies,
-      clientWebDir: cfg.clientWebDir ?? _bundledWeb('client'),
-      inflation: InflationService(dataDir: cfg.dataDir));
+      clientWebDir: clientWeb,
+      inflation: InflationService(dataDir: cfg.dataDir),
+      adminPort: cfg.adminPort,
+      adminAllow: allow,
+      adminUrl: ServerConfig.env('ADMIN_URL'),
+      tls: cfg.tls != TlsMode.off);
   final material = switch (cfg.tls) {
     TlsMode.selfSigned => loadOrCreateSelfSigned(cfg.dataDir, names: cfg.tlsNames),
     TlsMode.files => loadFiles(cfg.certFile ?? (throw ArgumentError('Falta --cert')), cfg.keyFile ?? (throw ArgumentError('Falta --key'))),
@@ -53,7 +59,6 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
   if (!proxies.off) stdout.writeln('Proxies de confianza: ${cfg.trustedProxies} (se usa la IP de X-Forwarded-For)');
 
   // Panel de administración, en su propio puerto (para no tener que exponerlo junto a la sincronización).
-  final allow = IpAllow.parse(cfg.adminAllow);
   HttpServer? admin;
   if (!allow.off) {
     final adminApi = AdminApi(store,
@@ -65,6 +70,8 @@ Future<({HttpServer http, HttpServer? admin, String? fingerprint, Store store, B
         log: log,
         allow: allow,
         trustedProxies: proxies,
+        clientPort: clientWeb == null ? null : cfg.port,
+        clientUrl: ServerConfig.env('CLIENT_URL'),
         secureCookie: material != null);
     admin = material == null
         ? await io.serve(adminApi.handler, cfg.adminBind, cfg.adminPort)

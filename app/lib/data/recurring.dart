@@ -204,19 +204,16 @@ class Recurring {
           ..where((r) => r.deletedAt.isNull())
           ..orderBy([(r) => OrderingTerm.asc(r.validFrom)]))
         .get();
-    // Una regla vigente por cuenta: la de validFrom más reciente.
-    final byAccount = <String, InterestRule>{};
-    for (final r in rules) {
-      byAccount[r.accountId] = r;
-    }
-    for (final r in byAccount.values) {
+    for (final h in _ruleHistories(rules, today).values) {
+      final r = h.current;
       final acc = await (db.select(db.accounts)..where((a) => a.id.equals(r.accountId) & a.deletedAt.isNull())).getSingleOrNull();
       if (acc == null) continue;
-      final from = r.lastPaid ?? r.validFrom;
-      final dates = payDates(frequency: r.frequency, payDay: r.payDay, after: from, until: today);
-      var prev = from;
+      final dates = payDates(frequency: r.frequency, payDay: r.payDay, after: h.from, until: today);
+      var prev = h.from;
       for (final d in dates) {
-        await _accrueOne(r, acc, prev, d);
+        // Cada día del periodo con la regla que regía ese día: si a mitad cambia el tipo (un cambio hecho hoy o el fin
+        // de una promoción), el abono se reparte por días entre el de antes y el de después.
+        await _accrueOne(h, acc, prev, d);
         prev = d;
       }
       if (dates.isNotEmpty) {
@@ -224,6 +221,32 @@ class Recurring {
             .write(InterestRulesCompanion(lastPaid: Value(dates.last), updatedAt: Value(nowMs())));
       }
     }
+  }
+
+  /// Las reglas de cada cuenta en el tiempo: la de hoy ([today]), desde cuándo hay que abonar (el último pago de
+  /// cualquiera de sus reglas) y cuál regía en cada fecha. Las reglas con fecha futura (fin de una promoción) aún no
+  /// cuentan hasta su día.
+  Map<String, _RuleHistory> _ruleHistories(List<InterestRule> rules, String today) {
+    final byAccount = <String, List<InterestRule>>{};
+    for (final r in rules) {
+      (byAccount[r.accountId] ??= []).add(r);
+    }
+    final out = <String, _RuleHistory>{};
+    for (final e in byAccount.entries) {
+      final list = e.value..sort((a, b) => a.validFrom.compareTo(b.validFrom));
+      final valid = [for (final r in list) if (r.validFrom.compareTo(today) <= 0) r];
+      if (valid.isEmpty) continue;
+      final current = valid.last;
+      // Desde el último abono de cualquiera de sus reglas (la de después de una promoción nace sin abonos: sigue
+      // donde lo dejó la anterior); sin ninguno, desde que rige la de hoy.
+      String? from;
+      for (final r in valid) {
+        if (r.lastPaid != null && (from == null || r.lastPaid!.compareTo(from) > 0)) from = r.lastPaid!;
+      }
+      from ??= current.validFrom;
+      out[e.key] = _RuleHistory(current, from, valid);
+    }
+    return out;
   }
 
   /// Saldo diario de la cuenta en (from, to]: pagados + intereses pendientes si es compuesta.
@@ -250,32 +273,69 @@ class Recurring {
     return out;
   }
 
-  Future<void> _accrueOne(InterestRule r, Account acc, String from, String payDate) async {
-    final txnId = deterministicId('yield:${acc.id}', payDate);
-    final exists = await (db.select(db.txns)..where((t) => t.id.equals(txnId))).getSingleOrNull();
-    if (exists != null) return;
-    final daily = await _dailyBalances(acc, from, payDate, includePendingYields: r.compound);
-    if (daily.isEmpty) return;
-    // Remuneración compartida: se suman, día a día, los saldos de las otras cuentas que en el banco son la misma
-    // (de la misma hucha y moneda).
+  /// Saldos diarios en (from, to] de la cuenta y de las que comparten su remuneración según [r] (misma hucha y moneda).
+  Future<List<int>> _pooledBalances(Account acc, InterestRule r, String from, String to) async {
+    final daily = await _dailyBalances(acc, from, to, includePendingYields: r.compound);
     for (final id in r.pooled) {
       final other = await (db.select(db.accounts)
             ..where((a) => a.id.equals(id) & a.deletedAt.isNull() & a.jarId.equals(acc.jarId) & a.currency.equals(acc.currency)))
           .getSingleOrNull();
       if (other == null) continue;
-      final more = await _dailyBalances(other, from, payDate, includePendingYields: r.compound);
+      final more = await _dailyBalances(other, from, to, includePendingYields: r.compound);
       for (var i = 0; i < daily.length && i < more.length; i++) {
         daily[i] += more[i];
       }
     }
-    var base = r.basis == 'end' ? daily.last : (daily.reduce((a, b) => a + b) / daily.length).round();
-    if (r.capMinor != null) base = math.min(base, r.capMinor!);
-    if (base <= 0) return;
-    final gross = base * periodRate(r);
-    final wh = (double.tryParse(r.withholdingPct.replaceAll(',', '.')) ?? 0) / 100;
-    final net = (gross * (1 - wh)).round();
+    return daily;
+  }
+
+  static double _wh(InterestRule r) => (double.tryParse(r.withholdingPct.replaceAll(',', '.')) ?? 0) / 100;
+
+  /// Interés de (from, to] dentro de un periodo de [periodDays] días: por tramos de días con la misma regla, cada uno
+  /// con su saldo (medio o del último día del tramo), su límite, su tipo y su retención, en proporción a sus días.
+  /// Con una sola regla es lo de siempre: saldo × tipo del periodo.
+  Future<({double gross, double net, int base})> _periodInterest(Account acc, _RuleHistory h, String from, String to, int periodDays) async {
+    final end = parseDateKey(to);
+    var segStart = parseDateKey(from);
+    var gross = 0.0, net = 0.0;
+    var lastBase = 0;
+    var d = addDays(segStart, 1);
+    while (!d.isAfter(end) && periodDays > 0) {
+      final r = h.at(dateKey(d));
+      var e = d;
+      while (true) {
+        final n = addDays(e, 1);
+        if (n.isAfter(end) || h.at(dateKey(n)).id != r.id) break;
+        e = n;
+      }
+      final days = e.difference(segStart).inDays;
+      final daily = await _pooledBalances(acc, r, dateKey(segStart), dateKey(e));
+      if (daily.isNotEmpty) {
+        var base = r.basis == 'end' ? daily.last : (daily.reduce((a, b) => a + b) / daily.length).round();
+        if (r.capMinor != null) base = math.min(base, r.capMinor!);
+        lastBase = base;
+        if (base > 0) {
+          final g = base * periodRate(r) * days / periodDays;
+          gross += g;
+          net += g * (1 - _wh(r));
+        }
+      }
+      segStart = e;
+      d = addDays(e, 1);
+    }
+    return (gross: gross, net: net, base: lastBase);
+  }
+
+  Future<void> _accrueOne(_RuleHistory h, Account acc, String from, String payDate) async {
+    final txnId = deterministicId('yield:${acc.id}', payDate);
+    final exists = await (db.select(db.txns)..where((t) => t.id.equals(txnId))).getSingleOrNull();
+    if (exists != null) return;
+    final periodDays = parseDateKey(payDate).difference(parseDateKey(from)).inDays;
+    final i = await _periodInterest(acc, h, from, payDate, periodDays);
+    final net = i.net.round();
     if (net <= 0) return;
-    final grossMinor = gross.round();
+    final grossMinor = i.gross.round();
+    final r = h.at(payDate); // la de ese día: confirmar o no y la categoría
     final categoryId = r.incomeCategoryId ?? await _defaultInterestCategory(acc.jarId);
     final now = nowMs();
     await db.transaction(() async {
@@ -283,7 +343,7 @@ class Recurring {
             id: txnId, createdAt: now, updatedAt: now, jarId: acc.jarId, date: payDate, kind: 'yield',
             status: Value(r.autoConfirm ? 'paid' : 'planned'), pendingConfirmation: Value(!r.autoConfirm),
           ));
-      final memo = wh > 0 ? 'gross=$grossMinor;withholding=${grossMinor - net}' : '';
+      final memo = grossMinor != net ? 'gross=$grossMinor;withholding=${grossMinor - net}' : '';
       await db.into(db.txnLines).insert(TxnLinesCompanion.insert(
             id: deterministicId(txnId, 'l0'), createdAt: now, updatedAt: now, jarId: acc.jarId, transactionId: txnId,
             accountId: Value(acc.id), amountMinor: net, currency: Value(acc.currency), baseMinor: net, memo: Value(memo),
@@ -305,15 +365,12 @@ class Recurring {
           ..where((r) => r.deletedAt.isNull() & r.jarId.equals(jarId))
           ..orderBy([(r) => OrderingTerm.asc(r.validFrom)]))
         .get();
-    final byAccount = <String, InterestRule>{};
-    for (final r in rules) {
-      byAccount[r.accountId] = r;
-    }
     final out = <InterestAccrual>[];
-    for (final r in byAccount.values) {
+    for (final h in _ruleHistories(rules, now).values) {
+      final r = h.current;
       final acc = await (db.select(db.accounts)..where((a) => a.id.equals(r.accountId) & a.deletedAt.isNull())).getSingleOrNull();
       if (acc == null) continue;
-      final from = r.lastPaid ?? r.validFrom;
+      final from = h.from;
       final next = payDates(frequency: r.frequency, payDay: r.payDay, after: from, until: dateKey(addDays(parseDateKey(from), 400)))
           .firstOrNull;
       if (next == null) continue;
@@ -327,26 +384,17 @@ class Recurring {
             .getSingleOrNull();
         if (o != null) pooled.add(o);
       }
-      // Saldos diarios del periodo hasta hoy (o, si aún no ha empezado, el de hoy para la estimación).
-      Future<List<int>> balances(String to) async {
-        final daily = await _dailyBalances(acc, from, to, includePendingYields: r.compound);
-        for (final o in pooled) {
-          final more = await _dailyBalances(o, from, to, includePendingYields: r.compound);
-          for (var i = 0; i < daily.length && i < more.length; i++) {
-            daily[i] += more[i];
-          }
-        }
-        return daily;
-      }
-
-      final daily = elapsed > 0 ? await balances(until) : const <int>[];
-      final todayBal = (await balances(dateKey(addDays(parseDateKey(from), 1)).compareTo(now) > 0 ? dateKey(addDays(parseDateKey(from), 1)) : now)).lastOrNull ?? 0;
-      int capped(int x) => r.capMinor == null ? x : math.min(x, r.capMinor!);
-      final base = daily.isEmpty ? 0 : capped(r.basis == 'end' ? daily.last : (daily.reduce((a, b) => a + b) / daily.length).round());
-      final rate = periodRate(r);
-      final wh = (double.tryParse(r.withholdingPct.replaceAll(',', '.')) ?? 0) / 100;
-      final gross = base <= 0 || periodDays <= 0 ? 0.0 : base * rate * elapsed / periodDays;
-      final fullGross = capped(todayBal) <= 0 ? 0.0 : capped(todayBal) * rate;
+      // Lo acumulado hasta hoy, con el mismo cálculo que el abono (por tramos si cambia el tipo); la estimación del
+      // abono completo: eso más lo que falta del periodo con el saldo de hoy y la regla de hoy.
+      final acc0 = elapsed > 0 ? await _periodInterest(acc, h, from, until, periodDays) : (gross: 0.0, net: 0.0, base: 0);
+      final firstDay = dateKey(addDays(parseDateKey(from), 1));
+      final todayBal = (await _pooledBalances(acc, r, from, firstDay.compareTo(now) > 0 ? firstDay : now)).lastOrNull ?? 0;
+      final capped = r.capMinor == null ? todayBal : math.min(todayBal, r.capMinor!);
+      final wh = _wh(r);
+      final rest = capped <= 0 || periodDays <= 0 ? 0.0 : capped * periodRate(r) * (periodDays - elapsed) / periodDays;
+      final gross = acc0.gross;
+      final base = acc0.base;
+      final projectedNet = acc0.net + rest * (1 - wh);
       out.add(InterestAccrual(
         account: acc,
         rule: r,
@@ -359,8 +407,8 @@ class Recurring {
         baseMinor: base,
         withholdingPct: wh * 100,
         grossMinor: gross.round(),
-        netMinor: (gross * (1 - wh)).round(),
-        projectedNetMinor: (fullGross * (1 - wh)).round(),
+        netMinor: acc0.net.round(),
+        projectedNetMinor: projectedNet.round(),
       ));
     }
     return out;
@@ -384,6 +432,23 @@ class Recurring {
         CategoriesCompanion.insert(id: id, createdAt: now, updatedAt: now, jarId: jarId, kind: 'income', name: 'Intereses', icon: const Value('savings')),
         mode: InsertMode.insertOrReplace);
     return id;
+  }
+}
+
+/// Las reglas de una cuenta en el tiempo (ver [Recurring._ruleHistories]).
+class _RuleHistory {
+  final InterestRule current;
+  final String from;
+  final List<InterestRule> valid; // las que ya rigen, de la más vieja a la más nueva
+  const _RuleHistory(this.current, this.from, this.valid);
+
+  /// La regla que regía el día [date].
+  InterestRule at(String date) {
+    var r = valid.first;
+    for (final x in valid) {
+      if (x.validFrom.compareTo(date) <= 0) r = x;
+    }
+    return r;
   }
 }
 

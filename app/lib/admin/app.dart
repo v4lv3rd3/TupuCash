@@ -213,6 +213,18 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   int index = 0;
 
+  /// Enlace al cliente web (la misma dirección con su puerto), si el servidor lo sirve.
+  String? clientUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.client.get('session').then((r) {
+      final u = Uri.tryParse(r['clientUrl'] as String? ?? '');
+      if (mounted && u != null && (u.scheme == 'https' || u.scheme == 'http') && u.host.isNotEmpty) setState(() => clientUrl = u.toString());
+    }).catchError((_) {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.a;
@@ -232,13 +244,17 @@ class _AdminShellState extends State<AdminShell> {
     final header = AppBar(
       backgroundColor: T.bg,
       title: Row(children: [
-        Text(sections[index].$2, style: T.tx(20, FontWeight.w800, T.text)),
+        Flexible(child: Text(sections[index].$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tx(20, FontWeight.w800, T.text))),
       ]),
       actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 4),
-          child: Center(child: Text(widget.user['username'] as String, style: T.tx(13, FontWeight.w600, T.textDim))),
-        ),
+        // En pantallas estrechas no cabe el nombre junto a los botones.
+        if (MediaQuery.sizeOf(context).width >= 400)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Center(child: Text(widget.user['username'] as String, style: T.tx(13, FontWeight.w600, T.textDim))),
+          ),
+        if (clientUrl != null)
+          IconButton(tooltip: s.openClient, onPressed: () => openUrl(clientUrl!), icon: const Icon(Icons.open_in_new_rounded)),
         IconButton(tooltip: s.logout, onPressed: widget.onOut, icon: const Icon(Icons.logout_rounded)),
         const SizedBox(width: 8),
       ],

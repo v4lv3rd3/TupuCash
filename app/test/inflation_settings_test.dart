@@ -6,6 +6,7 @@ import 'package:tupucash/data/db.dart';
 import 'package:tupucash/data/inflation.dart';
 import 'package:tupucash/data/repository.dart';
 import 'package:tupucash/state/providers.dart';
+import 'package:tupucash/sync/sync_api.dart';
 import 'package:tupucash_core/tupucash_core.dart';
 
 void main() {
@@ -31,5 +32,22 @@ void main() {
     expect(c.read(inflationProvider).chosen, InflationSource.off);
     expect((await repo.readPrefs())['inflation.asked'], isNull, reason: 'no se ha intentado pedir');
     await db.close();
+  });
+
+  test('servidor de antes de la 0.9.16 (404): en automático la pide el dispositivo; si se eligió el servidor, avisa', () async {
+    final fromIne = InflationSeries([('2026-10', 105.6)], source: 'device');
+    Future<Map<String, dynamic>> old() async => throw const SyncError(404, 'not_found');
+    final auto = await inflationFromServer(old, device: () async => fromIne, fallback: true);
+    expect(auto.serverOld, isTrue);
+    expect(auto.series!.source, 'device');
+    expect(() => inflationFromServer(old, device: () async => fromIne, fallback: false), throwsA(isA<StateError>()));
+    // Un servidor nuevo: la suya.
+    final fresh = await inflationFromServer(() async => {'series': InflationSeries([('2026-11', 106.0)]).toJson()},
+        device: () async => fromIne, fallback: true);
+    expect(fresh.serverOld, isFalse);
+    expect(fresh.series!.latest, '2026-11');
+    // Otros errores (sin conexión) no se tapan pidiendo al INE.
+    expect(() => inflationFromServer(() async => throw const SyncError(0, 'offline'), device: () async => fromIne, fallback: true),
+        throwsA(isA<SyncError>()));
   });
 }

@@ -11,6 +11,7 @@ import '../state/providers.dart';
 import '../state/sync_provider.dart';
 import 'inflation_bundled.dart';
 import 'net.dart';
+import '../sync/sync_api.dart' show SyncError;
 
 /// De dónde salen los datos de inflación (SPEC §11.5): de tu servidor (que los pide al INE), del INE directamente
 /// desde este dispositivo, o ninguno.
@@ -32,6 +33,9 @@ class InflationState {
   final bool loading;
   final String? error;
 
+  /// El servidor no da la inflación (es de antes de la 0.9.16).
+  final bool serverOld;
+
   const InflationState({
     required this.series,
     this.chosen,
@@ -40,6 +44,7 @@ class InflationState {
     this.fixedPct = 2,
     this.loading = false,
     this.error,
+    this.serverOld = false,
   });
 
   /// La fuente que se usa de verdad. En el navegador no hay «este dispositivo» (la web solo habla con su servidor).
@@ -63,6 +68,7 @@ class InflationState {
     double? fixedPct,
     bool? loading,
     String? Function()? error,
+    bool? serverOld,
   }) =>
       InflationState(
         series: series ?? this.series,
@@ -72,6 +78,7 @@ class InflationState {
         fixedPct: fixedPct ?? this.fixedPct,
         loading: loading ?? this.loading,
         error: error == null ? this.error : error(),
+        serverOld: serverOld ?? this.serverOld,
       );
 }
 
@@ -89,6 +96,20 @@ Future<InflationSeries?> fetchInflationFromIne({Duration timeout = const Duratio
     return InflationSeries.parseIne(jsonDecode(text), fetchedAt: DateTime.now(), source: 'device');
   } finally {
     client.close(force: true);
+  }
+}
+
+/// La inflación de tu servidor. Uno de antes de la 0.9.16 no la da (404): con [fallback] («Automático» en el móvil)
+/// la pide este dispositivo ([device]); si no, falla con `server_old`. [serverOld] dice si el servidor es de antes.
+Future<({InflationSeries? series, bool serverOld})> inflationFromServer(Future<Map<String, dynamic>> Function() call,
+    {required Future<InflationSeries?> Function() device, required bool fallback}) async {
+  try {
+    final r = await call();
+    return (series: InflationSeries.fromJson(r['series'], source: 'server'), serverOld: false);
+  } on SyncError catch (e) {
+    if (e.status != 404) rethrow;
+    if (!fallback) throw StateError('server_old');
+    return (series: await device(), serverOld: true);
   }
 }
 
@@ -123,7 +144,7 @@ class InflationNotifier extends Notifier<InflationState> {
   }
 
   Future<void> setSource(InflationSource? v) async {
-    state = state.copyWith(chosen: () => v, error: () => null);
+    state = state.copyWith(chosen: () => v, error: () => null, serverOld: false);
     final repo = ref.read(repositoryProvider);
     v == null ? await repo.deletePref(_kSource) : await repo.setPref(_kSource, v.name);
     if (state.enabled) unawaited(refresh(force: true));
@@ -158,16 +179,20 @@ class InflationNotifier extends Notifier<InflationState> {
         final session = ref.read(syncProvider).session;
         if (session == null) throw StateError('no_server');
         final (:api, url: _) = await session.reachableApi();
-        final r = await api.call('GET', '/api/inflation');
-        got = InflationSeries.fromJson(r['series'], source: 'server');
+        final r = await inflationFromServer(() => api.call('GET', '/api/inflation'),
+            device: fetchInflationFromIne, fallback: state.chosen == null && !kIsWeb);
+        state = state.copyWith(serverOld: r.serverOld);
+        got = r.series;
       } else {
         got = await fetchInflationFromIne();
+        state = state.copyWith(serverOld: false);
       }
       if (got == null || got.isEmpty) throw StateError('format');
       state = state.copyWith(series: got, loading: false, error: () => null);
       await ref.read(repositoryProvider).setPref(_kData, jsonEncode(got.toJson()));
       DebugLog.add('inflation', '${src.name}: hasta ${got.latest}');
     } catch (e) {
+      if (e is StateError && e.message == 'server_old') state = state.copyWith(serverOld: true);
       DebugLog.add('inflation', '${src.name}: sin datos nuevos ($e)');
       state = state.copyWith(loading: false, error: () => '$e');
     }

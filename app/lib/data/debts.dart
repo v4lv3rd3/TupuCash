@@ -207,11 +207,8 @@ class Debts {
     final from = await lentFrom(receivableId);
     if (from.isEmpty) return null;
     final main = (from.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).first.key;
-    final rules = await (db.select(db.interestRules)
-          ..where((r) => r.accountId.equals(main) & r.deletedAt.isNull())
-          ..orderBy([(r) => OrderingTerm.desc(r.validFrom)]))
-        .get();
-    final rule = rules.firstOrNull;
+    final rules = await (db.select(db.interestRules)..where((r) => r.accountId.equals(main) & r.deletedAt.isNull())).get();
+    final rule = Repository.currentRules(rules)[main]; // la de hoy (no el fin de una promoción)
     if (rule == null || rule.rateType != 'apy') return null;
     final rate = double.tryParse(rule.rate.replaceAll(',', '.'));
     if (rate == null || rate <= 0) return null;

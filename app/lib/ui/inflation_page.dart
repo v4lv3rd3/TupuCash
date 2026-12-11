@@ -66,7 +66,10 @@ class InflationPage extends ConsumerWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(status, style: T.tx(13, FontWeight.w600, T.text)),
-                  if (st.error != null && st.enabled) Text(s.inflError, style: T.tx(12, FontWeight.w500, T.warning)),
+                  if (st.serverOld && st.enabled)
+                    Text(st.chosen == null && !kIsWeb ? s.inflServerOldAuto : s.inflServerOld, style: T.tx(12, FontWeight.w500, T.warning))
+                  else if (st.error != null && st.enabled)
+                    Text(s.inflError, style: T.tx(12, FontWeight.w500, T.warning)),
                 ]),
               ),
               if (st.enabled)

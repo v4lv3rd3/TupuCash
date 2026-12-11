@@ -326,6 +326,10 @@ class S {
   String get singleFundSub => _('Toda la cuenta es un fondo o una cripto', 'The whole account is one fund or crypto');
   String get portfolioSub => _('Varios fondos, ETF o acciones en la misma cuenta (p. ej. un bróker)', 'Several funds, ETFs or stocks in the same account (e.g. a broker)');
   String get uninvestedCash => _('Efectivo sin invertir', 'Uninvested cash');
+  String get tapToSetCash => _('Toca para poner el que dice tu banco', 'Tap to set what your bank shows');
+  String get setCashTitle => _('Efectivo sin invertir', 'Uninvested cash');
+  String get setCashHint => _('El que te dice el banco o el bróker. La diferencia se apunta como ajuste.',
+      'What your bank or broker shows. The difference is recorded as an adjustment.');
   String autoAllocationOn(int pct) => _('Lo que llega se invierte solo ($pct %)', 'New money is invested automatically ($pct%)');
   String get buy => _('Comprar', 'Buy');
   String get buyWhich => _('¿Qué compras?', 'What are you buying?');
@@ -1115,6 +1119,22 @@ class S {
   String get removeRemuneration => _('Quitar remuneración', 'Remove interest');
   String remunerationSummary(String rate, String freq) => _('$rate · $freq', '$rate · $freq');
 
+  String get adminPanel => _('Panel de administración', 'Admin panel');
+  String get adminPanelSub => _('Se abre en otra pestaña, en el puerto del panel', 'Opens in another tab, on the panel port');
+
+  // ── Promociones de cuentas remuneradas ──
+  String get promoQ => _('¿Es una promoción?', 'Is it a promotion?');
+  String get promoSub => _('El tipo cambia en una fecha (cuando acaba la promoción)', 'The rate changes on a date (when the promotion ends)');
+  String get promoEnds => _('Acaba el', 'Ends on');
+  String get promoPickDate => _('Elegir fecha', 'Pick a date');
+  String get promoAfterRate => _('Tipo después (%)', 'Rate afterwards (%)');
+  String get promoIncomplete => _('Falta cuándo acaba la promoción (o el tipo de después no es un número).',
+      'Pick when the promotion ends (or the rate afterwards is not a number).');
+  String get promoUnknownHint => _('Si no sabes cuándo acaba, no la marques como promoción y cambia el tipo aquí cuando llegue.',
+      'If you do not know when it ends, do not mark it as a promotion and change the rate here when it does.');
+  String promoUntil(String date, String rate) => _('hasta el $date, luego $rate %', 'until $date, then $rate %');
+  String get editRemuneration => _('Cambiar la remuneración', 'Change interest settings');
+
   // ── Calculadora de remuneración (SPEC §11.4) ──
   String get calcTitle => _('Calculadora de remuneración', 'Interest calculator');
   String get calcRowSub => _('Cómo crecerá tu dinero y cuánto necesitas para cobrar lo que quieras',
@@ -1143,10 +1163,6 @@ class S {
   String get calcRate => _('Tipo (%)', 'Rate (%)');
   String get calcCapLabel => _('Límite remunerado (vacío = sin límite)', 'Interest cap (empty = none)');
   String get calcWithholding => _('Retención (%)', 'Withholding (%)');
-  String get calcRateChange => _('Cambio de tipo', 'Rate change');
-  String get calcRateChangeSub => _('Una promoción que acaba: desde qué mes y a qué tipo', 'A promotion that ends: from which month and to what rate');
-  String get calcNoChange => _('Sin cambio', 'No change');
-  String get calcNewRate => _('Nuevo tipo (%)', 'New rate (%)');
   String get calcBackToReal => _('Volver a lo real', 'Back to the real data');
   String get calcRemove => _('Quitar', 'Remove');
   String get calcHorizon => _('Plazo', 'Term');
@@ -1258,6 +1274,10 @@ class S {
   String get inflUpdateNow => _('Actualizar ahora', 'Update now');
   String get inflNoServer => _('No estás conectado a un servidor', 'You are not connected to a server');
   String get inflError => _('No se pudieron traer datos nuevos; se sigue con los que hay.', 'Could not get new data; the current ones are kept.');
+  String get inflServerOld => _('Tu servidor no da la inflación: actualízalo (desde la 0.9.16 la da).',
+      'Your server does not provide inflation: update it (it does from 0.9.16).');
+  String get inflServerOldAuto => _('Tu servidor no da la inflación (actualízalo a la 0.9.16 o posterior); mientras, la pide este dispositivo.',
+      'Your server does not provide inflation (update it to 0.9.16 or later); meanwhile this device asks for it.');
   String get inflFutureTitle => _('Inflación futura (estimación)', 'Future inflation (estimate)');
   String get inflFutureIntro => _('Nadie publica la inflación futura de forma fija, así que se calcula con los propios datos del IPC y se actualiza sola cuando llegan meses nuevos.',
       'Nobody publishes future inflation as a fixed figure, so it is worked out from the CPI data itself and updates on its own as new months arrive.');

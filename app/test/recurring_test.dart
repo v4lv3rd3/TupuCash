@@ -109,6 +109,59 @@ void main() {
 
     Future<List<Txn>> yields() => (db.select(db.txns)..where((t) => t.kind.equals('yield'))..orderBy([(t) => OrderingTerm.asc(t.date)])).get();
 
+    test('promoción: el tipo de después no cuenta hasta su fecha, y luego cada periodo con el suyo', () async {
+      final a = await wallet(100000);
+      final now = nowMs();
+      Future<void> r(String from, String rate, {String? lastPaid}) => db.into(db.interestRules).insert(InterestRulesCompanion.insert(
+          id: newId(), createdAt: now, updatedAt: now, jarId: jar, accountId: a.id, validFrom: from, rate: rate,
+          rateType: const Value('period'), frequency: const Value('weekly'), payDay: const Value(1), compound: const Value(false),
+          basis: const Value('end'), lastPaid: Value(lastPaid), autoConfirm: const Value(true)));
+      await r('2026-11-30', '1', lastPaid: '2026-11-30'); // 1 % a la semana…
+      await r('2026-12-10', '0.5'); // …hasta el 10 de diciembre; luego 0,5 %
+      // Antes del cambio: la de hoy es la del 1 %, no la futura.
+      expect(Repository.currentRules(await db.select(db.interestRules).get(), today: '2026-12-07')[a.id]!.rate, '1');
+      await Recurring(db).accrueInterest(today: '2026-12-07');
+      var ys = await yields();
+      expect(ys.length, 1);
+      Future<int> amount(Txn t) async =>
+          (await (db.select(db.txnLines)..where((l) => l.transactionId.equals(t.id) & l.accountId.isNotNull())).getSingle()).amountMinor;
+      expect(await amount(ys.single), 1000, reason: 'el 1 % de 1.000 €, no el 0,5 % de la promoción ya acabada');
+      // Pasado el cambio: el periodo que empezó antes, con el 1 %; el siguiente, con el 0,5 %.
+      await Recurring(db).accrueInterest(today: '2026-12-21');
+      ys = await yields();
+      expect(ys.map((t) => t.date), ['2026-12-07', '2026-12-14', '2026-12-21']);
+      // Semana del 8 al 14: el 8 y el 9 al 1 %, del 10 al 14 al 0,5 % (por días, sobre 1.010 €).
+      final mixed = (101000 * 0.01 * 2 / 7 + 101000 * 0.005 * 5 / 7).round();
+      expect(await amount(ys[1]), mixed);
+      expect(await amount(ys[2]), ((101000 + mixed) * 0.005).round(), reason: 'semana del 15 al 21: 0,5 %');
+    });
+
+    test('guardar una promoción en la cuenta: la de hoy y la de después; quitarla la borra', () async {
+      final a = await wallet(100000);
+      final future = dateKey(DateTime.now().add(const Duration(days: 40)));
+      Future<void> save({String? end}) => repo.setInterestRule(
+          jarId: jar, accountId: a.id, rate: '11', rateType: 'apy', frequency: 'monthly', payDay: 1, compound: true,
+          basis: 'average', withholdingPct: '19', autoConfirm: true, promoEnd: end, afterRate: end == null ? null : '2');
+      await save(end: future);
+      expect((await repo.watchInterestRule(a.id).first)!.rate, '11');
+      final next = (await repo.watchNextInterestRule(a.id).first)!;
+      expect(next.validFrom, future);
+      expect(next.rate, '2');
+      expect(next.withholdingPct, '19');
+      // Sacar una cuenta de la remuneración compartida la saca también de la regla de después.
+      final b = await repo.createAccount(jarId: jar, name: 'B', group: 'crypto', currency: 'EUR', locale: 'es');
+      await repo.setInterestRule(
+          jarId: jar, accountId: a.id, rate: '11', rateType: 'apy', frequency: 'monthly', payDay: 1, compound: true,
+          basis: 'average', withholdingPct: '19', autoConfirm: true, promoEnd: future, afterRate: '2', pooled: [b]);
+      expect((await repo.watchNextInterestRule(a.id).first)!.pooled, [b]);
+      await repo.unpool(b);
+      expect((await repo.watchNextInterestRule(a.id).first)!.pooled, isEmpty);
+      // Guardarla otra vez sin promoción: el cambio con fecha desaparece.
+      await save();
+      expect(await repo.watchNextInterestRule(a.id).first, isNull);
+      expect((await repo.watchInterestRule(a.id).first)!.rate, '11');
+    });
+
     test('remuneración compartida: varias cuentas que en el banco son una; el interés, en la que se elige', () async {
       Future<Account> bank(String name, int minor) async {
         final id = await repo.createAccount(jarId: jar, name: name, group: 'available', currency: 'EUR', locale: 'es');

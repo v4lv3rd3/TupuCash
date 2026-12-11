@@ -8,6 +8,7 @@ import 'package:tupucash_core/tupucash_core.dart';
 import 'admin_api.dart' show IpAllow;
 import 'client_ip.dart';
 import 'inflation.dart';
+import 'links.dart';
 import 'static_site.dart';
 import 'auth.dart';
 import 'limits.dart';
@@ -42,6 +43,15 @@ class Api {
 
   /// La inflación para las apps (`GET /api/inflation`); null = no se ofrece.
   final InflationService? inflation;
+
+  /// El panel de administración: su puerto, quién entra y, tras un proxy, su dirección. Con esto `GET /api/me` da a
+  /// los administradores el enlace al panel (`adminUrl`), solo si entran desde una red que el panel admite.
+  final int? adminPort;
+  final IpAllow adminAllow;
+  final String? adminUrl;
+
+  /// Si el servidor cifra (para el esquema de los enlaces).
+  final bool tls;
 
   /// Hasta cuánto por delante de la hora del servidor se acepta el reloj de un cambio. Un dispositivo con la fecha
   /// adelantada ganaría siempre a los demás; sus cambios se rechazan (`clock_ahead`) hasta que corrija la hora.
@@ -93,6 +103,10 @@ class Api {
       this.maxRowsPerScope = 1000000,
       this.clientWebDir,
       this.inflation,
+      this.adminPort,
+      IpAllow? adminAllow,
+      this.adminUrl,
+      this.tls = true,
       DateTime Function()? now})
       : limiter = limiter ?? LoginLimiter(),
         setupAllow = setupAllow ?? IpAllow.parse('private'),
@@ -100,6 +114,7 @@ class Api {
         settings = settings ??
             ServerSettings(store, fixed: {if (openRegistration != null) 'registration': openRegistration ? '1' : '0'}),
         log = log ?? ServerLog(level: LogLevel.off),
+        adminAllow = adminAllow ?? IpAllow.parse('off'),
         now = now ?? DateTime.now;
 
   Handler get handler {
@@ -394,6 +409,7 @@ class Api {
 
   Future<Response> _me(Request q, _Session s) async => _json({
         'user': s.user.toJson(),
+        'adminUrl': ?_adminLink(q, s),
         'deviceId': s.device.id,
         'devices': [for (final d in store.devicesOf(s.user.id)) d.toJson()],
         'jars': [
@@ -407,6 +423,16 @@ class Api {
     final series = await inflation?.get();
     if (series == null) return _json({'error': 'unavailable'}, 503);
     return _json({'series': series.toJson()});
+  }
+
+  /// El enlace al panel para un administrador, si el panel está encendido y le dejaría entrar desde aquí.
+  String? _adminLink(Request q, _Session s) {
+    final port = adminPort;
+    if (!s.user.isAdmin || port == null || adminAllow.off) return null;
+    // Sin información de conexión, como hace el panel: local.
+    final ip = ClientIp.of(q) ?? InternetAddress.loopbackIPv4;
+    if (!adminAllow.allows(ip)) return null;
+    return sameHostUrl(q, port, override: adminUrl, tls: tls);
   }
 
   // ───────────── Huchas compartidas ─────────────

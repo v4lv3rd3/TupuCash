@@ -328,6 +328,10 @@ final investmentsProvider = Provider<Investments>((ref) => Investments(ref.watch
 final schedulesProvider =
     StreamProvider<List<Schedule>>((ref) => ref.watch(repositoryProvider).watchSchedules(ref.watch(currentJarIdProvider)));
 
+/// El fin de promoción ya apuntado de una cuenta remunerada (la regla con fecha futura).
+final nextInterestRuleProvider =
+    StreamProvider.family<InterestRule?, String>((ref, accountId) => ref.watch(repositoryProvider).watchNextInterestRule(accountId));
+
 final interestRuleProvider =
     StreamProvider.family<InterestRule?, String>((ref, accountId) => ref.watch(repositoryProvider).watchInterestRule(accountId));
 

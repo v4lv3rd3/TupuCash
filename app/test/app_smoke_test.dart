@@ -359,6 +359,50 @@ void main() {
     expect(rule.withholdingPct, '19');
   });
 
+  testWidgets('promoción en la cuenta: «¿Es una promoción?», cuándo acaba y el tipo de después; se edita sin quitarla', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Saldo').last);
+    await settle(tester);
+    await tester.tap(find.text('Banco'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Ajustes de la cuenta'));
+    await settle(tester);
+    await tester.tap(find.text('Cuenta remunerada'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Interés'), '11');
+    await tester.tap(find.text('¿Es una promoción?'));
+    await settle(tester);
+    // Sin fecha no se guarda: se dice qué falta.
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Guardar'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+    await settle(tester);
+    expect(find.textContaining('Falta cuándo acaba'), findsOneWidget);
+    expect((await tester.runAsync(() => db.select(db.interestRules).get()))!, isEmpty);
+    await tester.ensureVisible(find.text('Elegir fecha'));
+    await settle(tester);
+    await tester.tap(find.text('Elegir fecha'));
+    await settle(tester);
+    // El calendario abre a 3 meses vista: se acepta esa fecha.
+    await tester.tap(find.text('ACEPTAR').last);
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Tipo después (%)'), '2');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Guardar'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+    await settle(tester);
+    final rules = (await tester.runAsync(() => (db.select(db.interestRules)..orderBy([(r) => OrderingTerm.asc(r.validFrom)])).get()))!;
+    expect(rules.map((r) => r.rate), ['11', '2']);
+    expect(rules.last.validFrom.compareTo(dateKey(DateTime.now())), greaterThan(0));
+    await settle(tester);
+    expect(find.textContaining('11 % TAE'), findsOneWidget, reason: 'la de hoy, no la de después');
+    expect(find.textContaining('luego 2 %'), findsOneWidget);
+    // Editar sin quitarla: el lápiz abre la hoja con los datos y la promoción.
+    await tester.tap(find.byTooltip('Cambiar la remuneración'));
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'Tipo después (%)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('remuneración compartida: varias cuentas, el interés en la elegida', (tester) async {
     await pumpApp(tester, setup: () async {
       await repo.createAccount(jarId: jarId, name: 'Gastos fijos', group: 'available', currency: 'EUR', locale: 'es');

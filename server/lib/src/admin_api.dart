@@ -10,6 +10,7 @@ import 'auth.dart';
 import 'limits.dart';
 import 'update.dart';
 import 'backup.dart';
+import 'links.dart';
 import 'log.dart';
 import 'settings.dart';
 import 'client_ip.dart';
@@ -101,6 +102,10 @@ class AdminApi {
   static const cookieName = 'tupu_admin';
   static const csrfHeader = 'x-tupucash-admin';
 
+  /// El cliente web: su puerto (null = el servidor no lo sirve) y, tras un proxy, su dirección.
+  final int? clientPort;
+  final String? clientUrl;
+
   AdminApi(this.store,
       {required this.settings,
       required this.backups,
@@ -112,6 +117,8 @@ class AdminApi {
       ServerLog? log,
       IpAllow? allow,
       IpAllow? trustedProxies,
+      this.clientPort,
+      this.clientUrl,
       this.secureCookie = true})
       : limiter = limiter ?? LoginLimiter(),
         log = log ?? ServerLog(level: LogLevel.off),
@@ -122,7 +129,12 @@ class AdminApi {
     final r = Router()
       ..post('/admin/api/login', _login)
       ..post('/admin/api/logout', _logout)
-      ..get('/admin/api/session', _a((q, a) async => _json({'user': a.toJson(), 'accent': store.adminAccent(a.id)})))
+      ..get('/admin/api/session', _a((q, a) async => _json({
+            'user': a.toJson(),
+            'accent': store.adminAccent(a.id),
+            // Enlace al cliente web (la misma dirección con su puerto), si el servidor lo sirve.
+            if (clientPort != null) 'clientUrl': ?sameHostUrl(q, clientPort!, override: clientUrl, tls: secureCookie),
+          })))
       ..put('/admin/api/me/accent', _a(_setAccent))
       ..delete('/admin/api/devices/<id>/record', (Request q, String id) => _a((q, a) => _deleteDevice(q, a, id))(q))
       ..delete('/admin/api/users/<id>/revoked-devices', (Request q, String id) => _a((q, a) => _deleteRevoked(q, a, id))(q))

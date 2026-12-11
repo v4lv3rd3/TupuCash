@@ -20,6 +20,7 @@ class AdminS {
   String get badCredentials => _('Usuario o contraseña incorrectos, o no es administrador', 'Wrong username or password, or not an administrator');
   String get tooMany => _('Demasiados intentos: espera unos minutos', 'Too many attempts: wait a few minutes');
   String get logout => _('Salir', 'Sign out');
+  String get openClient => _('Abrir el cliente web (otra pestaña)', 'Open the web client (new tab)');
   String get retry => _('Reintentar', 'Retry');
   String get cancel => _('Cancelar', 'Cancel');
   String get save => _('Guardar', 'Save');

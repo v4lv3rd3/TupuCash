@@ -333,6 +333,20 @@ class _PortfolioPanelState extends ConsumerState<PortfolioPanel> {
     if (mounted) setState(() => tick++);
   }
 
+  /// Poner el efectivo sin invertir que dice el banco: un ajuste por la diferencia (no se reparte ni cuenta como
+  /// aportación).
+  Future<void> _setCash(int currentMinor) async {
+    final s = context.s;
+    final acc = widget.account;
+    final v = await askText(context, title: s.setCashTitle, hint: s.setCashHint,
+        initial: (currentMinor / 100).toStringAsFixed(2).replaceAll('.', ','));
+    final amount = v == null ? null : parseUserNumber(v);
+    if (amount == null || !amount.isFinite || amount.abs() > 1e11) return;
+    await ref.read(repositoryProvider).adjustBalance(
+        jarId: acc.jarId, accountId: acc.id, targetMinor: (amount * 100).round(), currentMinor: currentMinor, currency: acc.currency);
+    if (mounted) setState(() => tick++);
+  }
+
   Future<void> _position(PositionInfo x) async {
     final s = context.s;
     final r = await showOptionsSheet<String>(context, title: x.asset.name, options: [
@@ -387,12 +401,16 @@ class _PortfolioPanelState extends ConsumerState<PortfolioPanel> {
                   Text(money(x.gainMinor, signed: true), style: T.tx(12, FontWeight.w700, x.gainMinor >= 0 ? T.income : T.expense)),
                 ]),
               ),
+            // Tocándolo se pone el efectivo que dice el banco (p. ej. tras añadir posiciones a mano): se apunta un
+            // ajuste por la diferencia, que no se reparte entre las posiciones.
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.payments_rounded, color: T.textDim),
               title: Text(s.uninvestedCash, style: T.tx(14, FontWeight.w600, T.text)),
-              subtitle: totalAlloc > 0 ? Text(s.autoAllocationOn(totalAlloc), style: T.tx(12, FontWeight.w500, T.textDim)) : null,
+              subtitle: Text(totalAlloc > 0 ? '${s.autoAllocationOn(totalAlloc)} · ${s.tapToSetCash}' : s.tapToSetCash,
+                  style: T.tx(12, FontWeight.w500, T.textDim)),
               trailing: Text(money(p.cashMinor), style: T.tx(14, FontWeight.w700, p.cashMinor < 0 ? T.expense : T.text)),
+              onTap: () => _setCash(p.cashMinor),
             ),
             Wrap(spacing: 8, runSpacing: 8, children: [
               FilledButton.icon(

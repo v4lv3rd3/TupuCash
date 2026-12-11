@@ -997,11 +997,22 @@ class Repository {
 
   // ───────────────────────── Cuentas remuneradas (0.4) ─────────────────────────
 
+  /// La regla de hoy de la cuenta (la de fecha más reciente que ya rige; una con fecha futura es el fin de una
+  /// promoción y aún no cuenta).
   Stream<InterestRule?> watchInterestRule(String accountId) => (db.select(db.interestRules)
-        ..where((r) => r.accountId.equals(accountId) & r.deletedAt.isNull())
-        ..orderBy([(r) => OrderingTerm.desc(r.validFrom)])
-        ..limit(1))
-      .watchSingleOrNull();
+        ..where((r) => r.accountId.equals(accountId) & r.deletedAt.isNull()))
+      .watch()
+      .map((rules) => currentRules(rules)[accountId]);
+
+  /// El cambio de tipo ya apuntado de la cuenta (fin de una promoción), leído una vez.
+  Future<InterestRule?> nextInterestRule(String accountId) async =>
+      nextRules(await (db.select(db.interestRules)..where((r) => r.accountId.equals(accountId) & r.deletedAt.isNull())).get())[accountId];
+
+  /// El cambio de tipo ya apuntado de la cuenta (fin de una promoción): la primera regla con fecha futura.
+  Stream<InterestRule?> watchNextInterestRule(String accountId) => (db.select(db.interestRules)
+        ..where((r) => r.accountId.equals(accountId) & r.deletedAt.isNull()))
+      .watch()
+      .map((rules) => nextRules(rules)[accountId]);
 
   /// Guarda la remuneración de una cuenta. Rige desde hoy: no genera intereses hacia atrás.
   Future<void> setInterestRule({
@@ -1018,14 +1029,13 @@ class Repository {
     String? incomeCategoryId,
     required bool autoConfirm,
     List<String> pooled = const [],
+    String? promoEnd,
+    String? afterRate,
   }) async {
     final today = dateKey(DateTime.now());
     final now = nowMs();
-    final current = await (db.select(db.interestRules)
-          ..where((r) => r.accountId.equals(accountId) & r.deletedAt.isNull())
-          ..orderBy([(r) => OrderingTerm.desc(r.validFrom)])
-          ..limit(1))
-        .getSingleOrNull();
+    final rules = await (db.select(db.interestRules)..where((r) => r.accountId.equals(accountId) & r.deletedAt.isNull())).get();
+    final current = currentRules(rules, today: today)[accountId];
     // El último día de pago ya pasado: el siguiente interés sale en la próxima fecha de pago.
     final past = payDates(frequency: frequency, payDay: payDay,
         after: dateKey(addDays(DateTime.now(), -400)), until: today);
@@ -1036,14 +1046,28 @@ class Repository {
       incomeCategoryId: Value(incomeCategoryId), autoConfirm: Value(autoConfirm), updatedAt: Value(now),
       pooledAccountIds: Value(pooled.where((id) => id != accountId).isEmpty ? null : pooled.where((id) => id != accountId).join(',')),
     );
-    if (current != null && current.validFrom == today) {
-      await (db.update(db.interestRules)..where((r) => r.id.equals(current.id))).write(companion);
-    } else {
-      await db.into(db.interestRules).insert(companion.copyWith(
-            id: Value(newId()), createdAt: Value(now), jarId: Value(jarId), accountId: Value(accountId),
-            validFrom: Value(today), lastPaid: Value(current?.lastPaid ?? lastPaid),
-          ));
-    }
+    // Todo junto (en el navegador cada escritura suelta va a disco).
+    await db.transaction(() async {
+      if (current != null && current.validFrom == today) {
+        await (db.update(db.interestRules)..where((r) => r.id.equals(current.id))).write(companion);
+      } else {
+        await db.into(db.interestRules).insert(companion.copyWith(
+              id: Value(newId()), createdAt: Value(now), jarId: Value(jarId), accountId: Value(accountId),
+              validFrom: Value(today), lastPaid: Value(current?.lastPaid ?? lastPaid),
+            ));
+      }
+      // Promoción: el cambio de tipo con fecha (sustituye al que hubiera). Mismos datos que la de hoy, con el tipo de
+      // después; empieza a contar el día que acaba la promoción.
+      for (final r in rules.where((r) => r.validFrom.compareTo(today) > 0)) {
+        await (db.update(db.interestRules)..where((x) => x.id.equals(r.id))).write(InterestRulesCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+      }
+      if (promoEnd != null && promoEnd.compareTo(today) > 0 && afterRate != null) {
+        await db.into(db.interestRules).insert(companion.copyWith(
+              id: Value(newId()), createdAt: Value(now), jarId: Value(jarId), accountId: Value(accountId),
+              validFrom: Value(promoEnd), rate: Value(afterRate),
+            ));
+      }
+    });
     await recurring.runAll();
   }
 
@@ -1057,11 +1081,23 @@ class Repository {
   Stream<List<InterestRule>> watchInterestRules(String jarId) =>
       (db.select(db.interestRules)..where((r) => r.jarId.equals(jarId) & r.deletedAt.isNull())).watch();
 
-  /// Regla vigente (la más reciente) de cada cuenta remunerada.
-  static Map<String, InterestRule> currentRules(Iterable<InterestRule> rules) {
+  /// Regla vigente de cada cuenta remunerada: la de fecha más reciente que ya rige ([today], por defecto hoy). Una
+  /// cuenta que solo tiene reglas con fecha futura aún no está remunerada.
+  static Map<String, InterestRule> currentRules(Iterable<InterestRule> rules, {String? today}) {
+    final t = today ?? dateKey(DateTime.now());
     final out = <String, InterestRule>{};
     for (final r in rules.toList()..sort((a, b) => a.validFrom.compareTo(b.validFrom))) {
-      if (r.deletedAt == null) out[r.accountId] = r;
+      if (r.deletedAt == null && r.validFrom.compareTo(t) <= 0) out[r.accountId] = r;
+    }
+    return out;
+  }
+
+  /// El siguiente cambio de tipo de cada cuenta (la primera regla con fecha futura).
+  static Map<String, InterestRule> nextRules(Iterable<InterestRule> rules, {String? today}) {
+    final t = today ?? dateKey(DateTime.now());
+    final out = <String, InterestRule>{};
+    for (final r in rules.toList()..sort((a, b) => a.validFrom.compareTo(b.validFrom))) {
+      if (r.deletedAt == null && r.validFrom.compareTo(t) > 0) out.putIfAbsent(r.accountId, () => r);
     }
     return out;
   }
@@ -1112,8 +1148,9 @@ class Repository {
 
   /// Saca [accountId] de la remuneración compartida en la que esté (vuelve a ser una cuenta sin remunerar).
   Future<void> unpool(String accountId) async {
-    final rules = currentRules(await (db.select(db.interestRules)..where((r) => r.deletedAt.isNull())).get());
-    for (final r in rules.values) {
+    // Todas, también la de después de una promoción (si no, al acabar la promoción volvería a juntarse).
+    final rules = await (db.select(db.interestRules)..where((r) => r.deletedAt.isNull())).get();
+    for (final r in rules) {
       final ids = pooledOf(r);
       if (!ids.remove(accountId)) continue;
       await (db.update(db.interestRules)..where((x) => x.id.equals(r.id)))

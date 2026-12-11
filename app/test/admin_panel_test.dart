@@ -25,6 +25,7 @@ void main() {
 
   final now = DateTime(2026, 12, 7, 21, 0).millisecondsSinceEpoch;
   final calls = <String>[];
+  var loggedIn = false;
 
   /// Servidor de mentira con datos de ejemplo.
   http.Client fakeServer() => MockClient((rq) async {
@@ -32,8 +33,13 @@ void main() {
         calls.add('${rq.method} $path${rq.url.hasQuery ? '?${rq.url.query}' : ''}');
         if (rq.method != 'GET' && rq.headers['x-tupucash-admin'] != '1') return http.Response('{"error":"csrf"}', 403);
         Object body = switch ((rq.method, path)) {
-          ('GET', 'session') => {'error': 'unauthorized'},
-          ('POST', 'login') => {'user': {'id': 'u1', 'username': 'ana', 'displayName': 'Ana', 'isAdmin': true}},
+          ('GET', 'session') => loggedIn
+              ? {'user': {'id': 'u1', 'username': 'ana', 'displayName': 'Ana', 'isAdmin': true}, 'clientUrl': 'https://casa.lan:8443/'}
+              : {'error': 'unauthorized'},
+          ('POST', 'login') => (() {
+              loggedIn = true;
+              return {'user': {'id': 'u1', 'username': 'ana', 'displayName': 'Ana', 'isAdmin': true}};
+            })(),
           ('GET', 'summary') => {
               'version': '0.9.5', 'uptimeSeconds': 93784, 'dbBytes': 20123456, 'freeBytes': 12345678901, 'users': 3, 'admins': 1,
               'devices': 5, 'activeDevices': 4, 'jars': 3, 'rows': 25297, 'lastBackup': now, 'unseenErrors': 2, 'reclaimableBytes': 15400000,
@@ -108,7 +114,7 @@ void main() {
             },
           _ => {'ok': true},
         };
-        final status = path == 'session' ? 401 : 200;
+        final status = path == 'session' && !loggedIn ? 401 : 200;
         return http.Response.bytes(utf8.encode(jsonEncode(body)), status, headers: {'content-type': 'application/json'});
       });
 
@@ -134,6 +140,7 @@ void main() {
         tester.platformDispatcher.clearLocalesTestValue();
       });
       calls.clear();
+      loggedIn = false;
       var n = 0;
       Future<void> shot(String what) async {
         if (shotsDir == null) return;
@@ -159,6 +166,7 @@ void main() {
       await settle();
       expect(calls, contains('POST login'));
       expect(find.text('Resumen'), findsWidgets);
+      expect(find.byTooltip('Abrir el cliente web (otra pestaña)'), findsOneWidget, reason: 'enlace al cliente web');
       await shot('resumen');
 
       final wide = w >= 900;

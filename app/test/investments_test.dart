@@ -208,6 +208,22 @@ void main() {
     expect(await balance(cartera), before);
   });
 
+  test('cartera indexada con posiciones añadidas a mano: el efectivo se pone con lo que dice el banco (un ajuste)', () async {
+    // El saldo apuntado era 7.000,66 € y las posiciones valen 6.835,82 €; el banco dice 11,40 € de efectivo.
+    final cartera = await repo.createAccount(jarId: jar, name: 'Indexa', group: 'investment', currency: 'EUR', openingMinor: 700066, locale: 'es');
+    await inv.addPosition(accountId: cartera, name: 'Global', isinOrSymbol: '', units: 13.76, price: 453.212);
+    await inv.addPosition(accountId: cartera, name: 'Emergentes', isinOrSymbol: '', units: 2.42, price: 247.776);
+    var info = (await inv.portfolio(cartera))!;
+    final positions = info.positions.fold(0, (t, p) => t + p.valueMinor);
+    expect(info.cashMinor, 700066 - positions);
+    await repo.adjustBalance(jarId: jar, accountId: cartera, targetMinor: 1140, currentMinor: info.cashMinor, currency: 'EUR');
+    await inv.refresh(await acc(cartera), force: true);
+    info = (await inv.portfolio(cartera))!;
+    expect(info.cashMinor, 1140);
+    expect(info.positions.fold(0, (t, p) => t + p.valueMinor), positions, reason: 'las posiciones no cambian');
+    expect(await balance(cartera), positions + 1140);
+  });
+
   test('fracción mínima (fondo único desde el bróker): se compran fracciones enteras y el resto sigue en el bróker', () async {
     final broker = await repo.createAccount(jarId: jar, name: 'MyInvestor efectivo', group: 'available', currency: 'EUR', openingMinor: 0, locale: 'es');
     await inv.setupFund(accountId: fund, name: 'S&P500', isinOrSymbol: 'X', units: 10, asOf: '2026-11-01');

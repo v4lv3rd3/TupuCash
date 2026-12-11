@@ -162,7 +162,13 @@ class SyncController extends Notifier<SyncStatus> {
       final a = api ?? (await state.session!.reachableApi()).api;
       final me = await a.me();
       await ref.read(jarAccessProvider.notifier).update(me['jars'] as List? ?? const []);
-    } catch (_) {}
+      // El enlace al panel: solo a los administradores y si el panel les deja entrar desde aquí (lo decide el servidor).
+      final admin = me['adminUrl'];
+      final u = admin is String ? Uri.tryParse(admin) : null;
+      ref.read(adminPanelUrlProvider.notifier).state = u != null && (u.scheme == 'https' || u.scheme == 'http') && u.host.isNotEmpty ? u.toString() : null;
+    } catch (_) {
+      ref.read(adminPanelUrlProvider.notifier).state = null;
+    }
   }
 
   /// Errores nuevos del registro al servidor tras sincronizar. Un servidor antiguo, sin esta función, no lo recibe.
@@ -343,6 +349,7 @@ class SyncController extends Notifier<SyncStatus> {
     await scheduleBackgroundSync(BgSync.off).catchError((Object _) {});
     await markAppActive(false);
     state = SyncStatus(background: state.background);
+    ref.read(adminPanelUrlProvider.notifier).state = null;
   }
 
   /// ¿Tiene este dispositivo datos propios que merezca la pena conservar?
@@ -361,6 +368,17 @@ String _by(Map<String, int> m) => m.isEmpty
     : ' (${(m.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).map((e) => '${e.key} ${e.value}').join(', ')})';
 
 final syncProvider = NotifierProvider<SyncController, SyncStatus>(SyncController.new);
+
+/// Dirección del panel de administración para el cliente web (de `/api/me`; null = no eres administrador, el panel
+/// está apagado o no te dejaría entrar desde aquí).
+class AdminPanelUrl extends Notifier<String?> {
+  @override
+  String? build() => null;
+  @override
+  set state(String? v) => super.state = v;
+}
+
+final adminPanelUrlProvider = NotifierProvider<AdminPanelUrl, String?>(AdminPanelUrl.new);
 
 /// Nombre de este dispositivo para el servidor («Pixel 8», «Samsung SM-A546B»…).
 Future<String> deviceName() async {

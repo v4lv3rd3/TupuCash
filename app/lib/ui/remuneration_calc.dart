@@ -112,8 +112,6 @@ class _RemunerationCalcPageState extends ConsumerState<RemunerationCalcPage> {
     final rate = TextEditingController(text: num(a?.ratePct ?? 3));
     final cap = TextEditingController(text: num(a?.cap));
     final wh = TextEditingController(text: num(a?.withholdingPct ?? 19));
-    int? changeMonth = a?.changeMonth;
-    final newRate = TextEditingController(text: num(a?.changeRatePct));
     final result = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -138,19 +136,6 @@ class _RemunerationCalcPageState extends ConsumerState<RemunerationCalcPage> {
               field(rate, s.calcRate),
               field(cap, s.calcCapLabel),
               field(wh, s.calcWithholding),
-              Text(s.calcRateChange, style: T.tx(13, FontWeight.w700, T.textDim)),
-              Text(s.calcRateChangeSub, style: T.tx(12, FontWeight.w500, T.textDim)),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<int?>(
-                initialValue: changeMonth,
-                isExpanded: true,
-                items: [
-                  DropdownMenuItem(value: null, child: Text(s.calcNoChange)),
-                  for (var m = 1; m <= math.max(120, changeMonth ?? 0); m++) DropdownMenuItem(value: m, child: Text(monthName(m))),
-                ],
-                onChanged: (v) => setSt(() => changeMonth = v),
-              ),
-              if (changeMonth != null) Padding(padding: const EdgeInsets.only(top: 10), child: field(newRate, s.calcNewRate)),
               const SizedBox(height: 8),
               Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: [
                 if (real != null && a!.edited) TextButton(onPressed: () => Navigator.pop(ctx, 'reset'), child: Text(s.calcBackToReal)),
@@ -179,8 +164,6 @@ class _RemunerationCalcPageState extends ConsumerState<RemunerationCalcPage> {
       final r = (parse(rate.text) ?? a?.ratePct ?? 0).clamp(-10, 100).toDouble();
       final c = parse(cap.text);
       final w = (parse(wh.text) ?? a?.withholdingPct ?? 0).clamp(0, 100).toDouble();
-      final nr = parse(newRate.text);
-      final change = changeMonth != null && nr != null;
       if (a == null || a.imaginary) {
         final acc = SimAccount(
           id: a?.id ?? 'imaginary-${++_imaginaryCount}',
@@ -189,8 +172,6 @@ class _RemunerationCalcPageState extends ConsumerState<RemunerationCalcPage> {
           ratePct: r,
           cap: c == null || c <= 0 ? null : c,
           withholdingPct: w,
-          changeMonth: change ? changeMonth : null,
-          changeRatePct: change ? nr.clamp(-10, 100).toDouble() : null,
           imaginary: true,
         );
         final i = imaginary.indexWhere((x) => x.id == acc.id);
@@ -201,8 +182,6 @@ class _RemunerationCalcPageState extends ConsumerState<RemunerationCalcPage> {
           ratePct: r,
           cap: () => c == null || c <= 0 ? null : c,
           withholdingPct: w,
-          changeMonth: () => change ? changeMonth : null,
-          changeRatePct: () => change ? nr.clamp(-10, 100).toDouble() : null,
           edited: true,
         );
       }

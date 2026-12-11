@@ -12,6 +12,7 @@ import '../l10n/tutorial_strings.dart';
 import '../state/providers.dart';
 import '../state/sharing.dart';
 import '../state/sync_provider.dart';
+import '../platform/open_url.dart';
 import 'backup_page.dart';
 import 'categories.dart';
 import 'csv_import_page.dart';
@@ -155,6 +156,11 @@ class MorePage extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(children: [
             GuideTarget('more.settings', child: moreRow(Icons.settings_rounded, s.settings, s.settingsSub, () => push(() => const SettingsPage()))),
+            // Cliente web de un administrador: un enlace al panel (otra pestaña, su puerto; nunca a través de este).
+            if (kIsWeb)
+              if (ref.watch(adminPanelUrlProvider) case final url?)
+              moreRow(Icons.admin_panel_settings_rounded, s.adminPanel, s.adminPanelSub, () => openInNewTab(url),
+                  trailing: Icon(Icons.open_in_new_rounded, color: T.textFaint, size: 20)),
             GuideTarget('more.tutorials', child: moreRow(Icons.school_rounded, t.tutorials, t.tutorialsSub, () => push(() => const TutorialsPage()))),
             // Actualizaciones de la app: avisa aquí mismo si hay versión nueva. (La web se actualiza con el servidor.)
             if (!kIsWeb) Builder(builder: (context) {

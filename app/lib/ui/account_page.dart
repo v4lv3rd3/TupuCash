@@ -257,7 +257,7 @@ class AccountSettingsPage extends ConsumerWidget {
                 title: Text(s.remunerated, style: T.tx(15, FontWeight.w600, T.text)),
                 subtitle: Text(
                     rule != null
-                        ? interestSummary(s, rule)
+                        ? interestSummary(s, rule, next: ref.watch(nextInterestRuleProvider(rule.accountId)).value)
                         : pool != null
                             ? s.remuneratedVia(pool.recipient.name)
                             : s.remuneratedOff,
@@ -265,14 +265,25 @@ class AccountSettingsPage extends ConsumerWidget {
                 onTap: () => pool != null
                     ? showInterestSheet(context, ref, pool.recipient, pool.rule)
                     : showInterestSheet(context, ref, ac, rule),
-                trailing: Switch(
-                  value: rule != null || pool != null,
-                  onChanged: (v) => v
-                      ? showInterestSheet(context, ref, ac, null)
-                      : pool != null
-                          ? repo.unpool(ac.id)
-                          : repo.removeInterestRule(ac.id),
-                ),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  // Cambiar los datos sin quitarla (también tocando la fila).
+                  if (rule != null || pool != null)
+                    IconButton(
+                      tooltip: s.editRemuneration,
+                      icon: const Icon(Icons.edit_rounded, size: 20),
+                      onPressed: () => pool != null
+                          ? showInterestSheet(context, ref, pool.recipient, pool.rule)
+                          : showInterestSheet(context, ref, ac, rule),
+                    ),
+                  Switch(
+                    value: rule != null || pool != null,
+                    onChanged: (v) => v
+                        ? showInterestSheet(context, ref, ac, null)
+                        : pool != null
+                            ? repo.unpool(ac.id)
+                            : repo.removeInterestRule(ac.id),
+                  ),
+                ]),
               ),
             if (isInvestLike(ac) && !simple)
               ListTile(

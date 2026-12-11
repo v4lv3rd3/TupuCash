@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/ids.dart';
 import '../core/money.dart';
 import '../data/db.dart';
 import '../l10n/strings.dart';
@@ -31,6 +32,12 @@ Future<void> showInterestSheet(BuildContext context, WidgetRef ref, Account acco
   final blockedNames = blocked.map((a) => '«${a.name}»').join(', ');
   final pooled = {...?current?.pooled}..retainWhere((id) => candidates.any((a) => a.id == id));
   var recipient = account.id;
+  // Promoción: el cambio de tipo ya apuntado (fin de la promoción), si lo hay.
+  final next = current == null ? null : await repo.nextInterestRule(current.accountId);
+  var promo = next != null;
+  DateTime? promoEnd = next == null ? null : parseDateKey(next.validFrom);
+  final afterRate = TextEditingController(text: next?.rate.replaceAll('.', ',') ?? '');
+  var promoError = false;
   if (!context.mounted) return;
 
   final ok = await showModalBottomSheet<bool>(
@@ -73,6 +80,40 @@ Future<void> showInterestSheet(BuildContext context, WidgetRef ref, Account acco
                       ),
                       const SizedBox(height: 8),
                       seg([('apy', s.rateApy), ('period', s.ratePeriod)], rateType, (v) => rateType = v),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: promo,
+                        onChanged: (v) => setState(() => promo = v),
+                        title: Text(s.promoQ, style: T.tx(15, FontWeight.w600, T.text)),
+                        subtitle: Text(s.promoSub, style: T.tx(12, FontWeight.w500, T.textDim)),
+                      ),
+                      if (promo) ...[
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.event_rounded),
+                          title: Text(s.promoEnds, style: T.tx(14, FontWeight.w600, T.text)),
+                          trailing: Text(promoEnd == null ? s.promoPickDate : '${s.shortDate(promoEnd!)} ${promoEnd!.year}',
+                              style: T.tx(14, FontWeight.w700, promoEnd == null ? T.warning : context.accent.color)),
+                          onTap: () async {
+                            final now = DateTime.now();
+                            final d = await showDatePicker(
+                              context: ctx,
+                              initialDate: promoEnd ?? DateTime(now.year, now.month + 3, now.day),
+                              firstDate: DateTime(now.year, now.month, now.day + 1),
+                              lastDate: DateTime(now.year + 10),
+                            );
+                            if (d != null) setState(() => promoEnd = d);
+                          },
+                        ),
+                        TextField(
+                          controller: afterRate,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: InputDecoration(labelText: s.promoAfterRate, hintText: '0', suffixText: '%'),
+                        ),
+                        const SizedBox(height: 4),
+                        if (promoError) Text(s.promoIncomplete, style: T.tx(12, FontWeight.w600, T.expense)),
+                        Text(s.promoUnknownHint, style: T.tx(12, FontWeight.w500, T.textDim)),
+                      ],
                       const SizedBox(height: 16),
                       Text(s.payFrequency, style: T.tx(13, FontWeight.w600, T.textDim)),
                       const SizedBox(height: 6),
@@ -195,8 +236,16 @@ Future<void> showInterestSheet(BuildContext context, WidgetRef ref, Account acco
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: () =>
-                    double.tryParse(rate.text.replaceAll(',', '.')) == null ? null : Navigator.pop(ctx, true),
+                onPressed: () {
+                  if (double.tryParse(rate.text.replaceAll(',', '.')) == null) return;
+                  // Una promoción necesita cuándo acaba y un tipo de después que se entienda (vacío = 0 %).
+                  final after = afterRate.text.replaceAll(',', '.').trim();
+                  if (promo && (promoEnd == null || (after.isNotEmpty && double.tryParse(after) == null))) {
+                    setState(() => promoError = true);
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                 child: Text(s.save, style: T.tx(15, FontWeight.w800)),
               ),
@@ -226,11 +275,15 @@ Future<void> showInterestSheet(BuildContext context, WidgetRef ref, Account acco
     withholdingPct: (wh.text.trim().isEmpty ? '0' : wh.text).replaceAll(',', '.').trim(),
     capMinor: parseSigned(cap.text),
     autoConfirm: !confirm,
+    promoEnd: promo && promoEnd != null ? dateKey(promoEnd!) : null,
+    afterRate: promo && promoEnd != null
+        ? (afterRate.text.trim().isEmpty ? '0' : afterRate.text.replaceAll(',', '.').trim())
+        : null,
   );
 }
 
 /// Texto corto de la remuneración para la ficha de cuenta.
-String interestSummary(S s, InterestRule r) {
+String interestSummary(S s, InterestRule r, {InterestRule? next}) {
   final rate = '${r.rate.replaceAll('.', ',')} %${r.rateType == 'apy' ? ' TAE' : ''}';
   final freq = switch (r.frequency) {
     'daily' => s.daily,
@@ -240,5 +293,6 @@ String interestSummary(S s, InterestRule r) {
     _ => '${s.monthly} (${r.payDay})',
   };
   final shared = r.pooled.isEmpty ? '' : ' · ${s.remunerationShared(r.pooled.length)}';
-  return s.remunerationSummary(rate, freq.toLowerCase()) + shared;
+  final promo = next == null ? '' : ' · ${s.promoUntil(s.shortDate(parseDateKey(next.validFrom)), next.rate.replaceAll('.', ','))}';
+  return s.remunerationSummary(rate, freq.toLowerCase()) + promo + shared;
 }
