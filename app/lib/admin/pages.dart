@@ -9,6 +9,7 @@ import '../ui/theme.dart';
 import 'admin_strings.dart';
 import 'app.dart' show adminAccent;
 import 'client.dart';
+import 'two_factor_admin.dart';
 import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart';
 
 // ───────────── Piezas comunes ─────────────
@@ -510,6 +511,7 @@ class SummaryPage extends StatelessWidget {
             const gap = 12.0;
             final w = (c.maxWidth - 32 - gap * (cols - 1)) / cols;
             return pageList([
+              TwoFactorOfferCard(client: client),
               UpdateCard(client: client),
               const SizedBox(height: 12),
               Wrap(
@@ -1001,6 +1003,7 @@ class _UserDialogState extends State<UserDialog> {
               ],
             ),
           ),
+          if (u['twoFactor'] == true) Padding(padding: const EdgeInsets.only(right: 6), child: badge(s.tfShort, T.income)),
           if (u['isAdmin'] == true) badge(s.admin, context.accent.color),
         ],
       ),
@@ -1027,6 +1030,25 @@ class _UserDialogState extends State<UserDialog> {
                 u['isAdmin'] == true ? s.removeAdmin : s.makeAdmin,
                 () => _patch({'isAdmin': u['isAdmin'] != true}),
               ),
+            // Ha perdido el móvil de los códigos: entrar solo con la contraseña (queda en el registro).
+            if (!isMe && u['twoFactor'] == true)
+              action(Icons.phonelink_erase_rounded, s.tfRemove, () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    backgroundColor: T.surf1,
+                    title: Text(s.tfRemove, style: T.tx(18, FontWeight.w800, T.text)),
+                    content: Text(s.tfRemoveQ(u['username'] as String), style: T.tx(14, FontWeight.w500, T.textDim)),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.tfDisable)),
+                    ],
+                  ),
+                );
+                if (ok != true || !context.mounted) return;
+                final r = await run(context, () => widget.client.delete('users/$id/2fa'), ok: s.tfRemoved);
+                if (r != null && mounted) setState(() => u = {...u, 'twoFactor': false});
+              }),
             if (!isMe)
               action(
                 u['disabled'] == true ? Icons.check_circle_rounded : Icons.block_rounded,
@@ -1904,6 +1926,9 @@ class _SettingsPageState extends State<SettingsPage> {
           },
         );
         return pageList([
+          // La verificación en dos pasos del administrador que está en el panel.
+          Panel(padding: const EdgeInsets.symmetric(vertical: 4), child: TwoFactorSettingsTile(client: widget.client)),
+          const SizedBox(height: 12),
           Panel(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(

@@ -15,6 +15,7 @@ import 'limits.dart';
 import 'log.dart';
 import 'settings.dart';
 import 'store.dart';
+import 'two_factor.dart';
 import 'version.dart';
 
 /// Un error de la API: código HTTP y un código corto que la app traduce.
@@ -126,6 +127,10 @@ class Api {
       ..post('/api/auth/logout', _authed(_logout))
       ..get('/api/me', _authed(_me))
       ..post('/api/me/password', _authed(_password))
+      ..post('/api/me/2fa/setup', _authed(_twoFactorSetup))
+      ..post('/api/me/2fa/enable', _authed(_twoFactorEnable))
+      ..post('/api/me/2fa/disable', _authed(_twoFactorDisable))
+      ..post('/api/me/2fa/skip', _authed(_twoFactorSkip))
       ..post('/api/auth/verify', _authed(_verify))
       ..delete('/api/me/devices/<id>', (Request q, String id) => _authed((q, s) => _revoke(q, s, id))(q))
       ..post('/api/sync/push', _authed(_push))
@@ -388,6 +393,16 @@ class Api {
       _note(q).parts.add('acceso fallido ip=${_ip(q)}');
       throw const ApiError(401, 'bad_credentials');
     }
+    // Segundo paso (si lo tiene): sin código se pide; un código malo cuenta como intento fallido.
+    try {
+      twoFactor.check(user.id, b['otp'] is String ? b['otp'] as String : null);
+    } on ApiError catch (e) {
+      if (e.code == 'bad_otp') {
+        limiter.fail(keys);
+        _note(q).parts.add('código de verificación fallido ip=${_ip(q)}');
+      }
+      rethrow;
+    }
     limiter.success(keys);
     final d = _device(b);
     final session = _session(user, d.name, d.platform);
@@ -399,6 +414,7 @@ class Api {
   }
 
   late final Future<String> _dummy = passwords.hash('tupucash-dummy-password');
+  late final TwoFactorFlows twoFactor = TwoFactorFlows(store, now);
 
   // ───────────── Con sesión ─────────────
 
@@ -578,6 +594,65 @@ class Api {
     store.setPassword(s.user.id, await passwords.hash(neu));
     store.revokeSessionsOf(s.user.id, exceptDevice: s.device.id);
     _note(q).parts.add('contraseña cambiada; cerradas las demás sesiones');
+    return _json({'ok': true});
+  }
+
+  // ───────────── Verificación en dos pasos ─────────────
+
+  /// La contraseña de la sesión, para lo que cambia la seguridad de la cuenta (con los límites de cambiar la contraseña).
+  Future<void> _checkOwnPassword(Map<String, dynamic> b, _Session s) async {
+    final keys = ['pw:${s.user.id}'];
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    if (!await passwords.verify(_str(b, 'password', max: 1024), store.passwordHashOf(s.user.id)!)) {
+      limiter.fail(keys);
+      throw const ApiError(403, 'bad_credentials');
+    }
+    limiter.success(keys);
+  }
+
+  Future<Response> _twoFactorSetup(Request q, _Session s) async {
+    await _checkOwnPassword(await _body(q, BodyLimit.public), s);
+    if (store.twoFactorOf(s.user.id).enabled) throw const ApiError(409, 'already_enabled');
+    return _json(twoFactor.setup(s.user));
+  }
+
+  Future<Response> _twoFactorEnable(Request q, _Session s) async {
+    final b = await _body(q, BodyLimit.public);
+    final keys = ['otp:${s.user.id}'];
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    try {
+      final r = twoFactor.enable(s.user, _str(b, 'code', max: 16));
+      limiter.success(keys);
+      // Como al cambiar la contraseña: las demás sesiones (otros dispositivos, el panel) se cierran, por si alguna era
+      // de quien no debía.
+      store.revokeSessionsOf(s.user.id, exceptDevice: s.device.id);
+      _note(q).parts.add('verificación en dos pasos activada; cerradas las demás sesiones');
+      return _json(r);
+    } on ApiError catch (e) {
+      if (e.code == 'bad_otp') limiter.fail(keys);
+      rethrow;
+    }
+  }
+
+  Future<Response> _twoFactorDisable(Request q, _Session s) async {
+    final b = await _body(q, BodyLimit.public);
+    await _checkOwnPassword(b, s);
+    final keys = ['otp:${s.user.id}'];
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    try {
+      twoFactor.check(s.user.id, b['otp'] is String ? b['otp'] as String : null);
+    } on ApiError catch (e) {
+      if (e.code == 'bad_otp') limiter.fail(keys);
+      rethrow;
+    }
+    store.disableTotp(s.user.id);
+    _note(q).parts.add('verificación en dos pasos quitada');
+    return _json({'ok': true});
+  }
+
+  /// Un administrador dice «ahora no» a activarla (no se le vuelve a ofrecer).
+  Future<Response> _twoFactorSkip(Request q, _Session s) async {
+    store.setTotpSkipped(s.user.id, true);
     return _json({'ok': true});
   }
 

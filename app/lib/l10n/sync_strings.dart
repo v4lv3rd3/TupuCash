@@ -40,6 +40,36 @@ extension SyncStrings on S {
   String get syncRegisterLink => _t('No tengo cuenta: crear una', "I don't have an account: create one");
   String get syncLoginLink => _t('Ya tengo cuenta', 'I already have an account');
   String get syncUser => _t('Usuario', 'Username');
+
+  // Verificación en dos pasos
+  String get tfTitle => _t('Verificación en dos pasos', 'Two-step verification');
+  String get tfOtpAsk => _t('Escribe el código de 6 cifras de tu app de códigos (o uno de recuperación).',
+      'Enter the 6-digit code from your authenticator app (or a recovery code).');
+  String get tfCode => _t('Código', 'Code');
+  String get tfOn => _t('Activada: al entrar en un dispositivo nuevo se pide un código de tu app de códigos.',
+      'On: signing in on a new device asks for a code from your authenticator app.');
+  String get tfOff => _t('Desactivada. Actívala para que no baste con tu contraseña para entrar.',
+      'Off. Turn it on so your password alone is not enough to sign in.');
+  String get tfEnable => _t('Activar', 'Turn on');
+  String get tfDisable => _t('Quitar', 'Turn off');
+  String get tfNeedsServer => _t('Conéctate a tu servidor para usarla.', 'Connect to your server to use it.');
+  String get tfPasswordAsk => _t('Tu contraseña, para confirmar', 'Your password, to confirm');
+  String get tfScan => _t('Escanea el código con tu app de códigos (Aegis, Google Authenticator…) o escribe la clave a mano.',
+      'Scan the code with your authenticator app (Aegis, Google Authenticator…) or type the key by hand.');
+  String get tfOpenApp => _t('Abrir en la app de códigos', 'Open in the authenticator app');
+  String get tfKey => _t('Clave', 'Key');
+  String get tfConfirmCode => _t('Para terminar, escribe el código que te da ahora la app.', 'To finish, enter the code the app shows now.');
+  String get tfRecoveryTitle => _t('Códigos de recuperación', 'Recovery codes');
+  String get tfRecoverySub => _t('Guárdalos en un sitio seguro (tu gestor de contraseñas, por ejemplo). Cada uno sirve una vez para entrar si pierdes el móvil. No se vuelven a enseñar.',
+      'Keep them somewhere safe (your password manager, for example). Each one signs you in once if you lose your phone. They are not shown again.');
+  String get tfCopy => _t('Copiar', 'Copy');
+  String get tfCopied => _t('Copiados', 'Copied');
+  String get tfDone => _t('Hecho', 'Done');
+  String get tfEnabled => _t('Verificación en dos pasos activada; se han cerrado tus otras sesiones', 'Two-step verification turned on; your other sessions were signed out');
+  String get tfDisabled => _t('Verificación en dos pasos quitada', 'Two-step verification turned off');
+  String get tfAdminOffer => _t('Eres administrador: te recomendamos activar la verificación en dos pasos.',
+      'You are an administrator: we recommend turning on two-step verification.');
+  String get tfNotNow => _t('Ahora no', 'Not now');
   String get syncPassword => _t('Contraseña', 'Password');
   String get syncPassword2 => _t('Repite la contraseña', 'Repeat the password');
   String get syncPasswordsDiffer => _t('Las contraseñas no coinciden', "Passwords don't match");
@@ -93,6 +123,10 @@ extension SyncStrings on S {
             "The server's certificate isn't the one you confirmed. If you changed it on purpose, disconnect and connect again."),
         'not_tupucash' => _t('Ahí no hay un servidor de TupuCash.', "There's no TupuCash server there."),
         'bad_credentials' => _t('Usuario o contraseña incorrectos.', 'Wrong username or password.'),
+        'bad_otp' => _t('El código no es válido (o ya se usó).', 'The code is not valid (or was already used).'),
+        'otp_required' => _t('Falta el código de verificación.', 'The verification code is missing.'),
+        'no_pending' => _t('Empieza otra vez la activación.', 'Start the setup again.'),
+        'already_enabled' => _t('Ya está activada.', 'It is already on.'),
         'too_many_attempts' => _t('Demasiados intentos. Espera unos minutos.', 'Too many attempts. Wait a few minutes.'),
         'unauthorized' => _t('La sesión se cerró en el servidor. Desconecta y vuelve a entrar.',
             'The session was closed on the server. Disconnect and sign in again.'),

@@ -34,6 +34,7 @@ import 'sync_page.dart';
 import 'theme.dart';
 import 'tutorial.dart';
 import 'txn_pages.dart';
+import 'two_factor_ui.dart';
 import 'update_ui.dart';
 import 'web_lock.dart';
 import 'widgets.dart';
@@ -173,10 +174,9 @@ class MorePage extends ConsumerWidget {
             }),
           ]),
         ),
-        // Cliente web de un administrador: abajo del todo, cambiar al panel (misma pestaña, su puerto; nunca a través
-        // de este).
-        if (kIsWeb)
-          if (ref.watch(adminPanelUrlProvider) case final url?)
+        // Un administrador: abajo del todo, cambiar al panel (en la web, en la misma pestaña; en el móvil, en el
+        // navegador; siempre en su puerto, nunca a través de este).
+        if (ref.watch(adminPanelUrlProvider) case final url?)
             Padding(
               padding: const EdgeInsets.only(top: 20),
               child: Center(child: AppSwitch(inAdmin: false, clientLabel: s.clientApp, adminLabel: s.adminApp, onSwitch: () => goTo(url))),
@@ -406,6 +406,12 @@ class SettingsPage extends ConsumerWidget {
         ],
         SectionLabel(s.security),
         Spotlight(id: 'security', focus: focus, child: const GuideTarget('set.security', child: kIsWeb ? WebSecurityPanel() : SecurityPanel())),
+        // La verificación en dos pasos de la cuenta del servidor (con servidor).
+        if (ref.watch(syncProvider.select((x) => x.connected)))
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Panel(padding: const EdgeInsets.symmetric(vertical: 4), child: const TwoFactorTile()),
+          ),
         if (jar != null) ...[
           SectionLabel('${s.thisJar} · ${jar.name}'),
           Spotlight(id: 'jar', focus: focus, child: Panel(

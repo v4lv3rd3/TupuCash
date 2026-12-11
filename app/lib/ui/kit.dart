@@ -68,7 +68,9 @@ Future<String?> askText(BuildContext context,
     String? ok,
     List<TextInputFormatter>? formatters,
     TextCapitalization capitalization = TextCapitalization.sentences,
-    TextInputType? keyboard}) {
+    TextInputType? keyboard,
+    bool obscure = false,
+    Iterable<String>? autofill}) {
   final ctrl = TextEditingController(text: initial);
   final s = context.s;
   return showDialog<String>(
@@ -79,10 +81,13 @@ Future<String?> askText(BuildContext context,
       content: TextField(
         controller: ctrl,
         autofocus: true,
-        textCapitalization: capitalization,
+        obscureText: obscure,
+        autofillHints: autofill,
+        textCapitalization: obscure ? TextCapitalization.none : capitalization,
         keyboardType: keyboard,
-        autocorrect: formatters == null,
-        enableSuggestions: formatters == null,
+        // Una contraseña nunca al diccionario del teclado.
+        autocorrect: formatters == null && !obscure,
+        enableSuggestions: formatters == null && !obscure,
         inputFormatters: formatters,
         decoration: InputDecoration(hintText: hint, labelText: label),
         onSubmitted: (v) => Navigator.pop(ctx, v.trim()),

@@ -162,6 +162,11 @@ class SyncController extends Notifier<SyncStatus> {
       final a = api ?? (await state.session!.reachableApi()).api;
       final me = await a.me();
       await ref.read(jarAccessProvider.notifier).update(me['jars'] as List? ?? const []);
+      final who = me['user'];
+      if (who is Map) {
+        ref.read(accountSecurityProvider.notifier).state =
+            (twoFactor: who['twoFactor'] == true, isAdmin: who['isAdmin'] == true, skipped: who['twoFactorSkipped'] == true);
+      }
       // El enlace al panel: solo a los administradores y si el panel les deja entrar desde aquí (lo decide el servidor).
       final admin = me['adminUrl'];
       final u = admin is String ? Uri.tryParse(admin) : null;
@@ -350,6 +355,7 @@ class SyncController extends Notifier<SyncStatus> {
     await markAppActive(false);
     state = SyncStatus(background: state.background);
     ref.read(adminPanelUrlProvider.notifier).state = null;
+    ref.read(accountSecurityProvider.notifier).state = null;
   }
 
   /// ¿Tiene este dispositivo datos propios que merezca la pena conservar?
@@ -379,6 +385,19 @@ class AdminPanelUrl extends Notifier<String?> {
 }
 
 final adminPanelUrlProvider = NotifierProvider<AdminPanelUrl, String?>(AdminPanelUrl.new);
+
+/// La seguridad de la cuenta en el servidor (de `/api/me`): verificación en dos pasos, si es administrador y si ha dicho
+/// «ahora no» a activarla. Null hasta saberlo (o sin servidor).
+typedef AccountSecurity = ({bool twoFactor, bool isAdmin, bool skipped});
+
+class AccountSecurityNotifier extends Notifier<AccountSecurity?> {
+  @override
+  AccountSecurity? build() => null;
+  @override
+  set state(AccountSecurity? v) => super.state = v;
+}
+
+final accountSecurityProvider = NotifierProvider<AccountSecurityNotifier, AccountSecurity?>(AccountSecurityNotifier.new);
 
 /// Nombre de este dispositivo para el servidor («Pixel 8», «Samsung SM-A546B»…).
 Future<String> deviceName() async {

@@ -104,8 +104,16 @@ class SyncApi {
 
   static Map<String, String> _device(String name) => {'name': name, 'platform': osName};
 
-  Future<Map<String, dynamic>> login(String user, String password, String deviceName) =>
-      call('POST', '/api/auth/login', {'username': user, 'password': password, 'device': _device(deviceName)});
+  /// [otp]: el código de la verificación en dos pasos (o uno de recuperación), si el servidor lo pide (`otp_required`).
+  Future<Map<String, dynamic>> login(String user, String password, String deviceName, {String? otp}) => call('POST',
+      '/api/auth/login', {'username': user, 'password': password, 'device': _device(deviceName), 'otp': ?otp});
+
+  // Verificación en dos pasos de la cuenta.
+  Future<Map<String, dynamic>> twoFactorSetup(String password) => call('POST', '/api/me/2fa/setup', {'password': password});
+  Future<Map<String, dynamic>> twoFactorEnable(String code) => call('POST', '/api/me/2fa/enable', {'code': code});
+  Future<Map<String, dynamic>> twoFactorDisable(String password, String otp) =>
+      call('POST', '/api/me/2fa/disable', {'password': password, 'otp': otp});
+  Future<Map<String, dynamic>> twoFactorSkip() => call('POST', '/api/me/2fa/skip');
 
   Future<Map<String, dynamic>> setup(String user, String password, String deviceName) =>
       call('POST', '/api/auth/setup', {'username': user, 'password': password, 'device': _device(deviceName)});

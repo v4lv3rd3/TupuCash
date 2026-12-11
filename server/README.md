@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.18**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.19**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base). Desde la 0.9.12 sirve también el **cliente web** (la app
 > en el navegador del ordenador o del iPhone).
@@ -16,8 +16,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.18-linux-x64.tar.gz
-   cd tupucash-server-0.9.18-linux-x64
+   tar xzf tupucash-server-0.9.19-linux-x64.tar.gz
+   cd tupucash-server-0.9.19-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -236,6 +236,11 @@ recuperada se vuelve a subir desde él.
   sincronización); tras 5 intentos fallidos en 15 minutos (por usuario o por IP) hay que esperar. También hay tope de
   altas por IP, de códigos de invitación probados a ciegas y de intentos de cambiar la contraseña.
 - Cambiar la contraseña cierra las sesiones de los demás dispositivos.
+- Verificación en dos pasos opcional (TOTP, cualquier app de códigos) para entrar en la app, el cliente web y el panel,
+  con 10 códigos de recuperación de un solo uso; un código no vale dos veces y los fallos cuentan para el bloqueo por
+  intentos. A los administradores se les ofrece activarla (se puede decir «ahora no»); un administrador puede
+  quitársela a un usuario que haya perdido el móvil (queda en el registro). Los secretos se guardan en la base de datos
+  del servidor (solo legible por el usuario del servidor) y viajan en sus copias.
 - Todo lo que llega tiene tope: tamaño de cada petición (muy pequeño sin sesión), de lo que se descomprime (una «bomba»
   de gzip se corta enseguida), de cada fila, de filas por hucha, de huchas, sesiones e invitaciones por cuenta y de
   peticiones a la vez.

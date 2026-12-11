@@ -6,7 +6,7 @@ services:
     build:
       context: ../..
       dockerfile: server/deploy/Dockerfile
-    image: tupucash-server:0.9.18
+    image: tupucash-server:0.9.19
     restart: unless-stopped
     ports:
       - "8443:8443" # sincronización (y más adelante el cliente web)

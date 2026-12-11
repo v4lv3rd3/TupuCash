@@ -45,6 +45,14 @@
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0F1115">
   <link rel="manifest" href="manifest.json">
+  <!-- Los campos que Flutter pone encima de los suyos (accesibilidad y escritura) son invisibles, pero su texto de ayuda
+       no: en el ordenador salía el de los dos, solapado. Solo esos; los formularios HTML de verdad, como el del bloqueo,
+       no se tocan. -->
+  <style>
+    flt-semantics input::placeholder, flt-semantics textarea::placeholder,
+    flt-text-editing-host input::placeholder, flt-text-editing-host textarea::placeholder,
+    input.flt-text-editing::placeholder, textarea.flt-text-editing::placeholder { color: transparent !important; }
+  </style>
 </head>
 <body>
   <!--

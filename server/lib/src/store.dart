@@ -11,8 +11,28 @@ class User {
   final String id, username, displayName;
   final bool isAdmin;
   final int? disabledAt;
-  const User(this.id, this.username, this.displayName, this.isAdmin, this.disabledAt);
-  Map<String, Object?> toJson() => {'id': id, 'username': username, 'displayName': displayName, 'isAdmin': isAdmin, 'disabled': disabledAt != null};
+
+  /// Verificación en dos pasos activada, y si (siendo administrador) ha dicho «ahora no» a activarla.
+  final bool twoFactor, twoFactorSkipped;
+  const User(this.id, this.username, this.displayName, this.isAdmin, this.disabledAt, {this.twoFactor = false, this.twoFactorSkipped = false});
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'username': username,
+        'displayName': displayName,
+        'isAdmin': isAdmin,
+        'disabled': disabledAt != null,
+        'twoFactor': twoFactor,
+        if (isAdmin) 'twoFactorSkipped': twoFactorSkipped,
+      };
+}
+
+/// La verificación en dos pasos de un usuario, tal como está guardada.
+class TwoFactor {
+  final String? secret, pending;
+  final int lastStep;
+  final List<String> recoveryHashes;
+  const TwoFactor(this.secret, this.pending, this.lastStep, this.recoveryHashes);
+  bool get enabled => secret != null;
 }
 
 /// Un dispositivo con sesión iniciada.
@@ -43,7 +63,7 @@ class Store {
   factory Store.open(String path) => Store(sqlite3.open(path));
   factory Store.memory() => Store(sqlite3.openInMemory());
 
-  static const schemaVersion = 4;
+  static const schemaVersion = 5;
 
   void _migrate() {
     final v = db.select('PRAGMA user_version').first.values.first as int;
@@ -108,6 +128,19 @@ class Store {
       // Preferencias de cada administrador en el panel (color de acento).
       db.execute("CREATE TABLE admin_prefs (user_id TEXT PRIMARY KEY, accent TEXT NOT NULL DEFAULT 'green')");
       db.execute('PRAGMA user_version = 4');
+    }
+    if (v < 5) {
+      // Verificación en dos pasos (TOTP): el secreto (el que está a medias, hasta confirmar un código), el último periodo
+      // usado (un código no vale dos veces), las huellas de los códigos de recuperación y si un administrador ha dicho
+      // «ahora no» a activarla.
+      db.execute('''
+        ALTER TABLE users ADD COLUMN totp_secret TEXT;
+        ALTER TABLE users ADD COLUMN totp_pending TEXT;
+        ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE users ADD COLUMN recovery_codes TEXT;
+        ALTER TABLE users ADD COLUMN totp_skipped INTEGER NOT NULL DEFAULT 0;
+      ''');
+      db.execute('PRAGMA user_version = 5');
     }
     // «Época» de los datos: cambia al recuperar una copia, para que los dispositivos lo noten y vuelvan a subir lo suyo.
     db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', ?)", [newId()]);
@@ -222,7 +255,31 @@ class Store {
   int userCount() => db.select('SELECT COUNT(*) AS n FROM users').first['n'] as int;
 
   User _user(Row r) => User(r['id'] as String, r['username'] as String, r['display_name'] as String, (r['is_admin'] as int) == 1,
-      r['disabled_at'] as int?);
+      r['disabled_at'] as int?, twoFactor: r['totp_secret'] != null, twoFactorSkipped: (r['totp_skipped'] as int? ?? 0) == 1);
+
+  TwoFactor twoFactorOf(String userId) {
+    final r = db.select('SELECT totp_secret, totp_pending, totp_last_step, recovery_codes FROM users WHERE id = ?', [userId]).firstOrNull;
+    if (r == null) return const TwoFactor(null, null, 0, []);
+    final codes = r['recovery_codes'] as String?;
+    return TwoFactor(r['totp_secret'] as String?, r['totp_pending'] as String?, r['totp_last_step'] as int,
+        codes == null ? const [] : (jsonDecode(codes) as List).cast<String>());
+  }
+
+  void setTotpPending(String userId, String? secret) => db.execute('UPDATE users SET totp_pending = ? WHERE id = ?', [secret, userId]);
+
+  void enableTotp(String userId, String secret, int step, List<String> recoveryHashes) => db.execute(
+      'UPDATE users SET totp_secret = ?, totp_pending = NULL, totp_last_step = ?, recovery_codes = ?, totp_skipped = 0 WHERE id = ?',
+      [secret, step, jsonEncode(recoveryHashes), userId]);
+
+  void disableTotp(String userId) => db.execute(
+      'UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_last_step = 0, recovery_codes = NULL WHERE id = ?', [userId]);
+
+  void setTotpLastStep(String userId, int step) => db.execute('UPDATE users SET totp_last_step = ? WHERE id = ?', [step, userId]);
+
+  void setRecoveryHashes(String userId, List<String> hashes) =>
+      db.execute('UPDATE users SET recovery_codes = ? WHERE id = ?', [jsonEncode(hashes), userId]);
+
+  void setTotpSkipped(String userId, bool skipped) => db.execute('UPDATE users SET totp_skipped = ? WHERE id = ?', [skipped ? 1 : 0, userId]);
 
   User? userByName(String username) {
     final r = db.select('SELECT * FROM users WHERE username = ?', [username]);
@@ -257,14 +314,16 @@ class Store {
   /// Dispositivo vigente con ese token (y su usuario activo).
   (Device, User)? deviceByToken(String tokenHash) {
     final r = db.select('''
-      SELECT d.*, u.username, u.display_name, u.is_admin, u.disabled_at FROM devices d JOIN users u ON u.id = d.user_id
+      SELECT d.*, u.username, u.display_name, u.is_admin, u.disabled_at, u.totp_secret IS NOT NULL AS tf, u.totp_skipped
+      FROM devices d JOIN users u ON u.id = d.user_id
       WHERE d.token_hash = ? AND d.revoked_at IS NULL AND u.disabled_at IS NULL''', [tokenHash]);
     if (r.isEmpty) return null;
     final x = r.first;
     return (
       Device(x['id'] as String, x['user_id'] as String, x['name'] as String, x['platform'] as String, x['created_at'] as int,
           x['last_seen_at'] as int?, x['revoked_at'] as int?),
-      User(x['user_id'] as String, x['username'] as String, x['display_name'] as String, (x['is_admin'] as int) == 1, null),
+      User(x['user_id'] as String, x['username'] as String, x['display_name'] as String, (x['is_admin'] as int) == 1, null,
+          twoFactor: (x['tf'] as int) == 1, twoFactorSkipped: (x['totp_skipped'] as int) == 1),
     );
   }
 

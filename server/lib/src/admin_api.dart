@@ -16,6 +16,7 @@ import 'settings.dart';
 import 'client_ip.dart';
 import 'static_site.dart';
 import 'store.dart';
+import 'two_factor.dart';
 import 'version.dart';
 
 /// Quién puede entrar al panel según su IP: `private` (red de casa), `any`, `off` o una lista de IPs y rangos CIDR.
@@ -136,6 +137,15 @@ class AdminApi {
             if (clientPort != null) 'clientUrl': ?sameHostUrl(q, clientPort!, override: clientUrl, tls: secureCookie),
           })))
       ..put('/admin/api/me/accent', _a(_setAccent))
+      ..post('/admin/api/me/2fa/setup', _a(_twoFactorSetup))
+      ..post('/admin/api/me/2fa/enable', _a(_twoFactorEnable))
+      ..post('/admin/api/me/2fa/disable', _a(_twoFactorDisable))
+      ..post('/admin/api/me/2fa/skip', _a((q, a) async {
+            _csrf(q);
+            store.setTotpSkipped(a.id, true);
+            return _json({'ok': true});
+          }))
+      ..delete('/admin/api/users/<id>/2fa', (Request q, String id) => _a((q, a) => _removeTwoFactor(q, a, id))(q))
       ..delete('/admin/api/devices/<id>/record', (Request q, String id) => _a((q, a) => _deleteDevice(q, a, id))(q))
       ..delete('/admin/api/users/<id>/revoked-devices', (Request q, String id) => _a((q, a) => _deleteRevoked(q, a, id))(q))
       ..get('/admin/api/summary', _a(_summary))
@@ -268,6 +278,7 @@ class AdminApi {
   // ───────────── Acceso ─────────────
 
   late final Future<String> _dummy = passwords.hash('tupucash-dummy-password');
+  late final TwoFactorFlows twoFactor = TwoFactorFlows(store, DateTime.now);
 
   Future<Response> _login(Request q) async {
     _csrf(q);
@@ -283,6 +294,16 @@ class AdminApi {
       log.info('panel: acceso fallido ip=${_ip(q)}');
       // Mismo error si no existe, si la contraseña está mal o si no es administrador.
       throw const ApiError(401, 'bad_credentials');
+    }
+    // Segundo paso (si lo tiene): sin código se pide; un código malo cuenta como intento fallido.
+    try {
+      twoFactor.check(user.id, b['otp'] is String ? b['otp'] as String : null);
+    } on ApiError catch (e) {
+      if (e.code == 'bad_otp') {
+        limiter.fail(keys);
+        log.info('panel: código de verificación fallido ip=${_ip(q)}');
+      }
+      rethrow;
     }
     limiter.success(keys);
     final token = newToken();
@@ -469,6 +490,69 @@ class AdminApi {
     final n = store.deleteRevokedDevicesOf(id);
     _audit(a, 'device.delete', target: u.username, detail: '$n');
     return _json({'deleted': n});
+  }
+
+  // ───────────── Verificación en dos pasos (la del propio administrador; quitársela a otro) ─────────────
+
+  Future<void> _checkOwnPassword(Map<String, dynamic> b, _Admin a) async {
+    final keys = ['adminpw:${a.id}'];
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    if (!await passwords.verify(_str(b, 'password', max: 1024), store.passwordHashOf(a.id)!)) {
+      limiter.fail(keys);
+      throw const ApiError(403, 'bad_credentials');
+    }
+    limiter.success(keys);
+  }
+
+  Future<Response> _twoFactorSetup(Request q, _Admin a) async {
+    _csrf(q);
+    await _checkOwnPassword(await _body(q), a);
+    if (store.twoFactorOf(a.id).enabled) throw const ApiError(409, 'already_enabled');
+    return _json(twoFactor.setup(a));
+  }
+
+  Future<Response> _twoFactorEnable(Request q, _Admin a) async {
+    _csrf(q);
+    final keys = ['otp:${a.id}'];
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    try {
+      final r = twoFactor.enable(a, _str(await _body(q), 'code', max: 16));
+      limiter.success(keys);
+      // Las demás sesiones (dispositivos y otras del panel) se cierran, como al cambiar la contraseña.
+      final token = _cookie(q);
+      store.revokeSessionsOf(a.id, exceptAdminSession: token == null ? null : tokenHash(token));
+      _audit(a, 'user.2fa.on', target: a.username);
+      return _json(r);
+    } on ApiError catch (e) {
+      if (e.code == 'bad_otp') limiter.fail(keys);
+      rethrow;
+    }
+  }
+
+  Future<Response> _twoFactorDisable(Request q, _Admin a) async {
+    _csrf(q);
+    final b = await _body(q);
+    await _checkOwnPassword(b, a);
+    final keys = ['otp:${a.id}'];
+    if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
+    try {
+      twoFactor.check(a.id, b['otp'] is String ? b['otp'] as String : null);
+    } on ApiError catch (e) {
+      if (e.code == 'bad_otp') limiter.fail(keys);
+      rethrow;
+    }
+    store.disableTotp(a.id);
+    _audit(a, 'user.2fa.off', target: a.username);
+    return _json({'ok': true});
+  }
+
+  /// Quitar la verificación en dos pasos a un usuario que ha perdido el móvil (queda en el registro).
+  Future<Response> _removeTwoFactor(Request q, _Admin a, String id) async {
+    _csrf(q);
+    final u = _user(id);
+    store.disableTotp(id);
+    _audit(a, 'user.2fa.remove', target: u.username);
+    return _json({'ok': true});
   }
 
   /// Color de acento del panel para este administrador.

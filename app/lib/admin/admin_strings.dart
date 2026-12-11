@@ -20,6 +20,32 @@ class AdminS {
   String get badCredentials => _('Usuario o contraseña incorrectos, o no es administrador', 'Wrong username or password, or not an administrator');
   String get tooMany => _('Demasiados intentos: espera unos minutos', 'Too many attempts: wait a few minutes');
   String get logout => _('Salir', 'Sign out');
+  // Verificación en dos pasos
+  String get tfTitle => _('Verificación en dos pasos', 'Two-step verification');
+  String get tfShort => _('2 pasos', '2-step');
+  String get tfOn => _('Activada: al entrar se pide un código de tu app de códigos.', 'On: signing in asks for a code from your authenticator app.');
+  String get tfOff => _('Desactivada.', 'Off.');
+  String get tfOffer => _('Te recomendamos activarla: así no basta con tu contraseña para entrar al panel ni a tus huchas.',
+      'We recommend turning it on: then your password alone is not enough to sign in to the panel or your jars.');
+  String get tfEnable => _('Activar', 'Turn on');
+  String get tfDisable => _('Quitar', 'Turn off');
+  String get tfNotNow => _('Ahora no', 'Not now');
+  String get tfPassword => _('Tu contraseña, para confirmar', 'Your password, to confirm');
+  String get tfScan => _('Escanea el código con tu app de códigos (Aegis, Google Authenticator…) o escribe la clave a mano. Luego escribe el código que te da.',
+      'Scan the code with your authenticator app (Aegis, Google Authenticator…) or type the key by hand. Then enter the code it shows.');
+  String get tfKey => _('Clave', 'Key');
+  String get tfCode => _('Código', 'Code');
+  String get tfCodeOrRecovery => _('Código de la app (o de recuperación)', 'App code (or a recovery code)');
+  String get tfRecoveryTitle => _('Códigos de recuperación', 'Recovery codes');
+  String get tfRecoverySub => _('Guárdalos en un sitio seguro. Cada uno sirve una vez para entrar si pierdes el móvil. No se vuelven a enseñar.',
+      'Keep them somewhere safe. Each one signs you in once if you lose your phone. They are not shown again.');
+  String get tfCopy => _('Copiar', 'Copy');
+  String get tfDone => _('Hecho', 'Done');
+  String get tfRemove => _('Quitar la verificación en dos pasos', 'Remove two-step verification');
+  String tfRemoveQ(String user) => _('¿Quitar la verificación en dos pasos de «$user»? Podrá entrar solo con su contraseña (por ejemplo, si ha perdido el móvil). Queda en el registro.',
+      'Remove two-step verification from “$user”? They will be able to sign in with just their password (e.g. if they lost their phone). It is logged.');
+  String get tfRemoved => _('Verificación en dos pasos quitada', 'Two-step verification removed');
+  String get tfEnabled => _('Verificación en dos pasos activada', 'Two-step verification turned on');
   String get clientApp => _('Cliente', 'Client');
   String get adminApp => _('Admin', 'Admin');
   String get retry => _('Reintentar', 'Retry');

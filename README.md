@@ -15,11 +15,11 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.18) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.18) · [cómo montarlo](server/README.md) |
-| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.18) |
-| **Panel de administración** web del servidor | ✅ Disponible (0.9.18) |
-| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.18) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
+| **App Android** | ✅ Disponible (0.9.19) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.19) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.19) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.19) |
+| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.19) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
 tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Sincronizar*.
@@ -100,8 +100,8 @@ La comprobación solo consulta la lista pública de versiones de este repositori
 
 - Sin registro, sin anuncios y sin estadísticas de uso.
 - Todo se guarda en el móvil. La app solo se conecta a internet para los precios de fondos y cripto (Yahoo Finance
-  y CoinGecko), los tipos de cambio, para comprobar si hay versión nueva (si lo tienes activado) y, si lo configuras,
-  con tu propio servidor de sincronización.
+  y CoinGecko), los tipos de cambio, la inflación del INE (si la tienes activada), para comprobar si hay versión nueva
+  (si lo tienes activado) y, si lo configuras, con tu propio servidor de sincronización.
 
 ## Seguridad
 
@@ -135,9 +135,10 @@ clave de depuración, así que no es idéntica a la oficial; si prefieres no fia
 | Precios de fondos, ETF, acciones y tipos de cambio | Yahoo Finance |
 | Precios de cripto | CoinGecko |
 | Comprobar si hay versión nueva (configurable o desactivable) | GitHub (lista pública de versiones de este repositorio) |
+| Inflación (IPC) para la calculadora y su informe (desactivable; con servidor, la pide él) | INE (servicios.ine.es) |
 | Sincronizar (solo si lo conectas) | Tu servidor, el que tú montes |
 
-Ninguna de las tres primeras lleva datos tuyos: solo se pide el precio de lo que sigues o la última versión publicada.
+Ninguna de las cuatro primeras lleva datos tuyos: solo se pide el precio de lo que sigues o la última versión publicada.
 Tus datos solo van a tu servidor, si conectas uno, y siempre cifrados (la app no admite conexiones sin cifrar). Con su
 certificado propio, la app enseña su huella la primera vez y después solo habla con ese servidor; la sesión se guarda
 aparte y no viaja en las copias de seguridad.
@@ -151,6 +152,31 @@ aparte y no viaja en las copias de seguridad.
 | Huella / biometría | Desbloquear la app (si activas el bloqueo) |
 | Instalar aplicaciones | Instalar las actualizaciones que descarga la propia app (Android lo pregunta la primera vez) |
 | Estado de la red, segundo plano, vibración | Los añaden las librerías de notificaciones; no se usan para nada más |
+
+**Verificación en dos pasos** (con servidor): en Ajustes → Seguridad, con cualquier app de códigos (Aegis, Google
+Authenticator…). Al entrar en un dispositivo o navegador nuevo, y en el panel, se pide además el código. Al activarla
+se dan 10 códigos de recuperación de un solo uso; si pierdes el móvil, un administrador te la puede quitar desde el
+panel (queda en el registro).
+
+### Criptografía postcuántica
+
+Un ordenador cuántico suficientemente grande podría romper la criptografía de clave pública de hoy (curvas elípticas y
+RSA), y lo que se graba ahora se podría descifrar entonces. La Unión Europea pide empezar la transición en 2026 y
+tener lo crítico migrado en 2030. TupuCash la hace por fases; esta tabla dice, sin adornos, cómo está cada pieza:
+
+| Pieza | Hoy | ¿Resiste un ordenador cuántico? | Plan |
+|---|---|---|---|
+| Contraseñas en el servidor | Argon2id | Sí | — |
+| Códigos de un solo uso (2 pasos) | TOTP (HMAC) | Sí | — |
+| Huellas y comprobación de descargas | SHA-256 | Sí | — |
+| Conexión app ↔ servidor (TLS) | ECDHE + certificado P-256 | **No** (lo grabado hoy podría leerse mañana) | Intercambio híbrido X25519 + ML-KEM-768. Ya hoy, si pones delante un proxy actual (Caddy) o usas el cliente web en un navegador actual hacia ese proxy, la conexión ya lo usa |
+| Firma de las versiones | ECDSA P-256 | **No** | Firma doble: ECDSA + ML-DSA-65 (las versiones nuevas comprueban las dos) |
+| Datos de las huchas en el servidor | Sin cifrar (quien administra el servidor puede leerlos) | — | **Cifrado de extremo a extremo** por hucha (activado por defecto, se puede quitar): XChaCha20-Poly1305 / AES-256 (resisten), claves que salen de tu contraseña con Argon2id y, en las huchas compartidas, la clave de la hucha envuelta para cada miembro con X25519 + ML-KEM-768 |
+
+Fases: 1) verificación en dos pasos y esta tabla (0.9.19); 2) firma doble de las versiones y TLS postcuántico (elegir
+librerías de ML-KEM y ML-DSA con buena reputación: no se escribe criptografía a mano); 3) cifrado de extremo a extremo
+de las huchas personales; 4) de las huchas compartidas. Con el cifrado de extremo a extremo, el servidor (y sus copias)
+solo guarda datos cifrados: ve cuántas filas hay, de qué tabla y cuándo cambian, pero no qué dicen.
 
 ## Compilar
 

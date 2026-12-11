@@ -23,6 +23,8 @@ import 'budget.dart';
 import 'more.dart';
 import 'quick_entry.dart';
 import 'reports.dart';
+import '../platform/open_url.dart';
+import 'app_switch.dart';
 import 'theme.dart';
 import 'guided_tours.dart';
 import 'today.dart';
@@ -319,7 +321,19 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
               right: false,
               child: SizedBox(
                 width: 96,
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [for (final i in tabs) GuideTarget('tab$i', child: item(i, rail: true))]),
+                child: Column(children: [
+                  Expanded(
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [for (final i in tabs) GuideTarget('tab$i', child: item(i, rail: true))]),
+                  ),
+                  // Un administrador, en tablet u ordenador: también aquí abajo el cambio al panel, solo con iconos (en un
+                  // móvil apaisado no cabe y no se pone).
+                  if (Breakpoints.isExpanded(context) && size.height >= 560)
+                    if (ref.watch(adminPanelUrlProvider) case final url?)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: AppSwitch(inAdmin: false, compact: true, clientLabel: s.clientApp, adminLabel: s.adminApp, onSwitch: () => goTo(url)),
+                      ),
+                ]),
               ),
             ),
           ),

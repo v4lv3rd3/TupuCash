@@ -10,14 +10,18 @@
     go: 'Entrar', bad: 'Usuario o contraseña incorrectos', many: 'Demasiados intentos: espera unos minutos',
     net: 'No se ha podido hablar con el servidor', busy: 'El servidor está ocupado: prueba en un momento',
     other: 'No se ha podido entrar', setup: 'Este servidor aún no tiene cuentas: crea la primera desde la app o el panel.',
-    devices: 'Tienes demasiados dispositivos: quita alguno desde la app o el panel'
+    devices: 'Tienes demasiados dispositivos: quita alguno desde la app o el panel',
+    otp: 'Código de verificación', otpSub: 'Las 6 cifras de tu app de códigos (o un código de recuperación)',
+    otpNeeded: 'Escribe el código de tu app de códigos', otpBad: 'El código no es válido (o ya se usó)'
   } : {
     title: 'Your finances', note: 'Sign in with your server account', user: 'Username', pass: 'Password',
     shared: 'Shared computer', sharedSub: 'Nothing is kept: closing the tab erases everything',
     go: 'Sign in', bad: 'Wrong username or password', many: 'Too many attempts: wait a few minutes',
     net: 'Could not reach the server', busy: 'The server is busy: try again in a moment', other: 'Could not sign in',
     setup: 'This server has no accounts yet: create the first one from the app or the panel.',
-    devices: 'You have too many devices: remove one from the app or the panel'
+    devices: 'You have too many devices: remove one from the app or the panel',
+    otp: 'Verification code', otpSub: 'The 6 digits from your authenticator app (or a recovery code)',
+    otpNeeded: 'Enter the code from your authenticator app', otpBad: 'The code is not valid (or was already used)'
   };
   document.documentElement.lang = es ? 'es' : 'en';
   document.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = t[el.getAttribute('data-t')]; });
@@ -38,7 +42,8 @@
 
   var form = document.getElementById('login');
   var error = document.getElementById('error');
-  var button = form.querySelector('button');
+  var button = form.querySelector('button[type=submit]');
+  var otpBox = document.getElementById('otpbox');
   var info = null;
   fetch('api/info').then(function (r) { return r.json(); }).then(function (j) {
     info = j;
@@ -54,7 +59,8 @@
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
         username: form.username.value.trim(), password: form.password.value,
-        device: { name: deviceName(), platform: 'web' }
+        device: { name: deviceName(), platform: 'web' },
+        otp: otpBox.hidden ? undefined : form.otp.value.trim()
       })
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (b) {
@@ -73,9 +79,17 @@
           return;
         }
         var code = (b && b.error) || '';
+        button.disabled = false;
+        // Verificación en dos pasos: aparece el campo del código y se pide.
+        if (code === 'otp_required' || code === 'bad_otp') {
+          otpBox.hidden = false;
+          error.textContent = code === 'bad_otp' ? t.otpBad : t.otpNeeded;
+          form.otp.value = '';
+          form.otp.focus();
+          return;
+        }
         error.textContent = code === 'bad_credentials' ? t.bad : code === 'too_many_attempts' ? t.many
           : code === 'busy' ? t.busy : code === 'too_many_devices' ? t.devices : t.other;
-        button.disabled = false;
         form.password.select();
       });
     }).catch(function () {

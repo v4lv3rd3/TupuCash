@@ -12,6 +12,7 @@ import '../sync/sync_api.dart';
 import '../sync/sync_engine.dart';
 import 'debug_log_ui.dart';
 import 'theme.dart';
+import 'two_factor_ui.dart';
 import 'widgets.dart';
 
 /// Más → Sincronizar: conectar con un servidor propio, ver el estado, opciones, desconectar.
@@ -510,11 +511,28 @@ class _ConnectState extends ConsumerState<_Connect> {
       final api = SyncApi(p.base, pin: pin);
       final name = await deviceName();
       final user = _user.text.trim();
-      final r = p.needsSetup
-          ? await api.setup(user, _pass.text, name)
-          : register
-              ? await api.register(user, _pass.text, name, invite: _invite.text.trim())
-              : await api.login(user, _pass.text, name);
+      Map<String, dynamic> r;
+      if (p.needsSetup) {
+        r = await api.setup(user, _pass.text, name);
+      } else if (register) {
+        r = await api.register(user, _pass.text, name, invite: _invite.text.trim());
+      } else {
+        // Con verificación en dos pasos, el servidor pide el código: se pregunta (otra vez si no vale).
+        String? otp;
+        String? otpError;
+        while (true) {
+          try {
+            r = await api.login(user, _pass.text, name, otp: otp);
+            break;
+          } on SyncError catch (e) {
+            if (e.code != 'otp_required' && e.code != 'bad_otp') rethrow;
+            if (e.code == 'bad_otp') otpError = s.syncError(e);
+            if (!mounted) return;
+            otp = await askOtp(context, error: otpError);
+            if (otp == null || otp.isEmpty) return;
+          }
+        }
+      }
       final session = SyncSession.fromLogin(p.base, pin, r, serverId: p.serverId);
       final me = await session.api().me();
       final serverHasJars = (me['jars'] as List? ?? const []).isNotEmpty;
@@ -536,6 +554,11 @@ class _ConnectState extends ConsumerState<_Connect> {
       setState(() => step = _Step.working);
       final rep = await ctrl.connect(session, mode);
       if (mounted && rep != null) ScaffoldMessenger.of(context).showSnackBar(notice(s.syncDone, kind: NoticeKind.success));
+      // A un administrador sin verificación en dos pasos se le ofrece activarla (puede decir «ahora no»).
+      if (rep != null) {
+        await ctrl.refreshAccess();
+        if (mounted) await offerTwoFactorToAdmin(context, ref);
+      }
     } on SyncError catch (e) {
       if (mounted) setState(() => error = s.syncError(e));
     } finally {
