@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.21**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.22**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base). Desde la 0.9.12 sirve también el **cliente web** (la app
 > en el navegador del ordenador o del iPhone).
@@ -16,8 +16,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.21-linux-x64.tar.gz
-   cd tupucash-server-0.9.21-linux-x64
+   tar xzf tupucash-server-0.9.22-linux-x64.tar.gz
+   cd tupucash-server-0.9.22-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -42,9 +42,9 @@ Los datos quedan en `server/deploy/data`. Las opciones van como variables de ent
 
 - **Desde el panel (sin Docker):** el Resumen avisa cuando hay una versión nueva, con sus novedades, y el botón
   **Actualizar ahora** la instala. Lo hace un servicio aparte (`tupucash-update`, instalado por `install.sh`), que solo
-  instala versiones **firmadas con la clave del proyecto**, con el SHA-256 correcto y más nuevas que la que hay. El
-  servidor solo puede pedir que se actualice, nunca elegir qué se instala. Se puede desactivar la búsqueda en
-  Configuración; para quitar el botón, `sudo systemctl disable --now tupucash-update.path`.
+  instala versiones **firmadas con las dos claves del proyecto** (ECDSA y la postcuántica ML-DSA-65), con el SHA-256
+  correcto y más nuevas que la que hay. El servidor solo puede pedir que se actualice, nunca elegir qué se instala. Se
+  puede desactivar la búsqueda en Configuración; para quitar el botón, `sudo systemctl disable --now tupucash-update.path`.
 - **Sin Docker, a mano:** descomprime el paquete nuevo y vuelve a ejecutar `sudo ./install.sh`. Cambia el programa y
   reinicia el servicio; los datos (`/var/lib/tupucash`), el certificado y la configuración (`/etc/tupucash/server.env`)
   se quedan.
@@ -259,8 +259,8 @@ recuperada se vuelve a subir desde él.
   el registro) una fila que no puede leer en vez de quedarse atascada.
 - Detrás de un proxy, solo se cree `X-Forwarded-For` de los proxies que indiques (`TUPUCASH_TRUSTED_PROXIES`).
 - La primera cuenta (administrador) solo se crea desde la red de casa.
-- Actualizar desde el panel: solo versiones firmadas con la clave del proyecto (ECDSA P-256 sobre `SHA256SUMS.txt`),
-  comprobadas por un servicio aparte; nunca a una versión anterior. Comprobar si hay versión nueva consulta la lista
+- Actualizar desde el panel: solo versiones firmadas con las dos claves del proyecto (ECDSA P-256 y ML-DSA-65 sobre
+  `SHA256SUMS.txt`), comprobadas por un servicio aparte; nunca a una versión anterior. Comprobar si hay versión nueva consulta la lista
   pública de versiones de GitHub una vez al día, sin enviar nada tuyo (se puede desactivar).
 - Inflación: si alguna app la usa (Ajustes → Inflación, «Mi servidor» o «Automático»), el servidor pide al INE la serie
   pública del IPC cuando toca (unas pocas veces al mes como mucho) y la guarda en `inflation.json`; no envía nada tuyo.

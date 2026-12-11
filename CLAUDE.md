@@ -47,5 +47,6 @@ web. Fuente de verdad del diseño: `docs/SPEC.md` y `docs/DATA_MODEL.md`.
 - Cada versión es el siguiente parche (0.9.11, 0.9.12…); nunca cuatro números.
 - `appVersion` (`app/lib/data/updates.dart`) = versión de `app/pubspec.yaml` (lo comprueba un test);
   `serverVersion` en `server/lib/src/version.dart`.
-- `SHA256SUMS.txt` de cada versión va firmado (`SHA256SUMS.txt.sig`); clave pública en
-  `server/deploy/tupucash-release.pub` (igual a la de `update.dart`, lo comprueba un test).
+- `SHA256SUMS.txt` de cada versión va firmado dos veces: `SHA256SUMS.txt.sig` (ECDSA) y `SHA256SUMS.txt.mldsa65.sig`
+  (ML-DSA-65, OpenSSL 3.5); claves públicas en `server/deploy/tupucash-release.pub` y `tupucash-release-mldsa65.pub`
+  (iguales a las de `update.dart`, lo comprueba un test). El actualizador exige las dos: sin la segunda, no instala.

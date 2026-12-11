@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
+import 'package:tupucash_server/src/ml_dsa.dart';
 import 'package:tupucash_server/tupucash_server.dart';
 
 /// Actualizar el servidor desde el panel: comprobar versiones, y el actualizador (root) que solo instala versiones
@@ -19,16 +20,27 @@ void main() {
   Uint8List sign(Uint8List data, [AsymmetricKeyPair? with_]) => base64.decode(CryptoUtils.ecSignatureToBase64(
       CryptoUtils.ecSign((with_ ?? pair).privateKey as ECPrivateKey, data, algorithmName: 'SHA-256/ECDSA')));
 
-  /// Un «GitHub» de mentira con la versión [version], su paquete y sus sumas firmadas.
+  /// Un «GitHub» de mentira con la versión [version], su paquete y sus sumas firmadas (ECDSA aquí mismo; ML-DSA-65 ya
+  /// hecha con OpenSSL para el paquete fijo de la 9.9.9, con una clave de prueba: `fixtures/update`).
+  const fx = 'test/fixtures/update';
+  final pqPub = File('$fx/test-mldsa65.pub').readAsStringSync();
   ({Fetch fetch, List<String> asked}) github(String version,
-      {Uint8List? tar, bool badSig = false, bool wrongSum = false, bool noSig = false, String? hostile}) {
-    final pkgDir = Directory('${dir.path}/src/tupucash-server-$version-linux-x64')..createSync(recursive: true);
-    File('${pkgDir.path}/install.sh').writeAsStringSync('echo instalado');
-    final tarFile = '${dir.path}/tupucash-server-$version-linux-x64.tar.gz';
-    Process.runSync('tar', ['-czf', tarFile, '-C', '${dir.path}/src', 'tupucash-server-$version-linux-x64']);
-    final pkg = tar ?? File(tarFile).readAsBytesSync();
-    final sum = wrongSum ? '0' * 64 : sha256Hex(File(tarFile).readAsBytesSync());
-    final sums = Uint8List.fromList(utf8.encode('$sum  tupucash-server-$version-linux-x64.tar.gz\n'));
+      {Uint8List? tar, bool badSig = false, bool wrongSum = false, bool noSig = false, bool badPq = false, bool noPq = false,
+      String? hostile}) {
+    final fixed = version == '9.9.9';
+    late Uint8List pkg, sums, pq;
+    if (fixed) {
+      pkg = tar ?? File('$fx/tupucash-server-9.9.9-linux-x64.tar.gz').readAsBytesSync();
+      final name = wrongSum ? 'SHA256SUMS-wrong.txt' : 'SHA256SUMS.txt';
+      sums = File('$fx/$name').readAsBytesSync();
+      // La firma postcuántica de otras sumas: no vale para estas.
+      pq = File('$fx/${badPq != wrongSum ? 'SHA256SUMS-wrong.txt' : 'SHA256SUMS.txt'}.mldsa65.sig').readAsBytesSync();
+    } else {
+      // Versiones que no se llegan a descargar (iguales o más viejas).
+      pkg = tar ?? Uint8List(0);
+      sums = Uint8List.fromList(utf8.encode('${'0' * 64}  tupucash-server-$version-linux-x64.tar.gz\n'));
+      pq = Uint8List(0);
+    }
     final sig = badSig ? sign(sums, CryptoUtils.generateEcKeyPair()) : sign(sums);
     final asked = <String>[];
     final release = jsonEncode({
@@ -36,7 +48,12 @@ void main() {
       'body': '## Novedades',
       'html_url': 'javascript:alert(1)',
       'assets': [
-        for (final n in ['tupucash-server-$version-linux-x64.tar.gz', 'SHA256SUMS.txt', if (!noSig) 'SHA256SUMS.txt.sig'])
+        for (final n in [
+          'tupucash-server-$version-linux-x64.tar.gz',
+          'SHA256SUMS.txt',
+          if (!noSig) 'SHA256SUMS.txt.sig',
+          if (!noPq) 'SHA256SUMS.txt.mldsa65.sig',
+        ])
           {'name': n, 'browser_download_url': (n == hostile ? 'https://192.168.1.1/' : 'https://github.com/$updateRepo/releases/download/v$version/') + n},
       ],
     });
@@ -46,6 +63,7 @@ void main() {
       final n = u.pathSegments.last;
       if (n == 'SHA256SUMS.txt') return sums;
       if (n == 'SHA256SUMS.txt.sig') return sig;
+      if (n == 'SHA256SUMS.txt.mldsa65.sig') return pq;
       return pkg;
     }
 
@@ -63,9 +81,9 @@ void main() {
   test('instala la versión nueva, firmada y con el SHA-256 correcto', () async {
     final g = github('9.9.9');
     final installed = <String>[];
-    final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, current: '0.9.7', arch: 'x64',
+    final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64',
         install: (d) async {
-      installed.add(File('$d/install.sh').readAsStringSync());
+      installed.add(File('$d/install.sh').readAsStringSync().trim());
       return 0;
     });
     expect(await u.run(), '9.9.9');
@@ -76,16 +94,25 @@ void main() {
   });
 
   for (final (what, args, msg) in [
-    ('firma de otra clave', (badSig: true, wrongSum: false, noSig: false, tamper: false), 'firma'),
-    ('sin firma', (badSig: false, wrongSum: false, noSig: true, tamper: false), 'SHA256SUMS.txt.sig'),
-    ('paquete cambiado por el camino', (badSig: false, wrongSum: false, noSig: false, tamper: true), 'SHA-256'),
-    ('suma que no es la del paquete', (badSig: false, wrongSum: true, noSig: false, tamper: false), 'SHA-256'),
+    ('firma de otra clave', (badSig: true, wrongSum: false, noSig: false, tamper: false, badPq: false, noPq: false), 'firma'),
+    ('sin firma', (badSig: false, wrongSum: false, noSig: true, tamper: false, badPq: false, noPq: false), 'SHA256SUMS.txt.sig'),
+    ('firma postcuántica que no es de estas sumas', (badSig: false, wrongSum: false, noSig: false, tamper: false, badPq: true, noPq: false),
+      'postcuántica'),
+    ('sin firma postcuántica (solo la de siempre)', (badSig: false, wrongSum: false, noSig: false, tamper: false, badPq: false, noPq: true),
+      'SHA256SUMS.txt.mldsa65.sig'),
+    ('paquete cambiado por el camino', (badSig: false, wrongSum: false, noSig: false, tamper: true, badPq: false, noPq: false), 'SHA-256'),
+    ('suma que no es la del paquete', (badSig: false, wrongSum: true, noSig: false, tamper: false, badPq: false, noPq: false), 'SHA-256'),
   ]) {
     test('no instala nada con $what', () async {
       final g = github('9.9.9',
-          badSig: args.badSig, wrongSum: args.wrongSum, noSig: args.noSig, tar: args.tamper ? Uint8List.fromList([1, 2, 3]) : null);
+          badSig: args.badSig,
+          wrongSum: args.wrongSum,
+          noSig: args.noSig,
+          badPq: args.badPq,
+          noPq: args.noPq,
+          tar: args.tamper ? Uint8List.fromList([1, 2, 3]) : null);
       var called = false;
-      final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, current: '0.9.7', arch: 'x64',
+      final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64',
           install: (_) async {
         called = true;
         return 0;
@@ -98,7 +125,7 @@ void main() {
 
   test('solo descarga de las versiones del proyecto en GitHub', () async {
     final g = github('9.9.9', hostile: 'SHA256SUMS.txt');
-    final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, current: '0.9.7', arch: 'x64',
+    final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64',
         install: (_) async => 0);
     await expectLater(u.run(), throwsA(isA<StateError>()));
     expect(g.asked.where((a) => a.contains('192.168')), isEmpty, reason: 'ni se llega a pedir');
@@ -108,7 +135,7 @@ void main() {
     for (final v in ['0.9.7', '0.9.6']) {
       final g = github(v);
       var called = false;
-      final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, current: '0.9.7', arch: 'x64',
+      final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64',
           install: (_) async {
         called = true;
         return 0;
@@ -124,6 +151,10 @@ void main() {
     expect(File('deploy/tupucash-release.pub').readAsStringSync().trim(), releasePublicKey.trim(),
         reason: 'la que se publica para comprobar a mano es la misma');
     expect(verifySums(Uint8List.fromList([1]), Uint8List.fromList([1, 2])), isFalse);
+    // La postcuántica: también la misma en el código y en deploy/, y es una ML-DSA-65.
+    expect(MlDsa65.publicKeyFromPem(releaseMlDsaPublicKey), hasLength(MlDsa65.publicKeyBytes));
+    expect(File('deploy/tupucash-release-mldsa65.pub').readAsStringSync().trim(), releaseMlDsaPublicKey.trim());
+    expect(verifySumsMlDsa(Uint8List.fromList([1]), Uint8List(MlDsa65.signatureBytes)), isFalse);
   });
 
   test('panel: comprobar, ver novedades y pedir la actualización solo si se puede', () async {

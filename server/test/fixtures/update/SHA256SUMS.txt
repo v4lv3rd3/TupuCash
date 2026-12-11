@@ -1,0 +1,1 @@
+8c77f4304d2b840aa573027f3fd047900178c675eb7e5ddeb293dfa47fe54c85  tupucash-server-9.9.9-linux-x64.tar.gz

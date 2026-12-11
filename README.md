@@ -15,11 +15,11 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.21) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.21) · [cómo montarlo](server/README.md) |
-| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.21) |
-| **Panel de administración** web del servidor | ✅ Disponible (0.9.21) |
-| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.21) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
+| **App Android** | ✅ Disponible (0.9.22) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.22) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.22) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.22) |
+| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.22) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
 tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Sincronizar*.
@@ -119,10 +119,15 @@ tienes, así que nadie puede colarte otra app como si fuera una actualización.
 comprueba antes de instalar: si lo descargado no coincide exactamente, se borra y no se instala. A mano:
 `sha256sum TupuCash-<versión>-arm64.apk`.
 
-**`SHA256SUMS.txt` va firmado** (`SHA256SUMS.txt.sig`, ECDSA P-256) con la clave de versiones del proyecto. El servidor
-lo comprueba antes de actualizarse solo. A mano, con la clave pública
-[`tupucash-release.pub`](server/deploy/tupucash-release.pub):
-`openssl dgst -sha256 -verify tupucash-release.pub -signature SHA256SUMS.txt.sig SHA256SUMS.txt`.
+**`SHA256SUMS.txt` va firmado dos veces** con las claves de versiones del proyecto: `SHA256SUMS.txt.sig` (ECDSA P-256)
+y, desde la 0.9.22, `SHA256SUMS.txt.mldsa65.sig` (ML-DSA-65, postcuántica). El servidor comprueba **las dos** antes de
+actualizarse solo. A mano, con las claves públicas [`tupucash-release.pub`](server/deploy/tupucash-release.pub) y
+[`tupucash-release-mldsa65.pub`](server/deploy/tupucash-release-mldsa65.pub) (la segunda, con OpenSSL 3.5 o más nuevo):
+
+```sh
+openssl dgst -sha256 -verify tupucash-release.pub -signature SHA256SUMS.txt.sig SHA256SUMS.txt
+openssl pkeyutl -verify -rawin -pubin -inkey tupucash-release-mldsa65.pub -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.mldsa65.sig
+```
 
 **El código se compila y se prueba en público** con [GitHub Actions](../../actions/workflows/build.yml) en cada
 versión: puedes ver que este código compila, pasa los tests y descargar la APK resultante. Esa APK va firmada con una
@@ -169,13 +174,26 @@ tener lo crítico migrado en 2030. TupuCash la hace por fases; esta tabla dice, 
 | Contraseñas en el servidor | Argon2id | Sí | — |
 | Códigos de un solo uso (2 pasos) | TOTP (HMAC) | Sí | — |
 | Huellas y comprobación de descargas | SHA-256 | Sí | — |
-| Conexión app ↔ servidor (TLS) | ECDHE + certificado P-256 | **No** (lo grabado hoy podría leerse mañana) | Intercambio híbrido X25519 + ML-KEM-768. Ya hoy, si pones delante un proxy actual (Caddy) o usas el cliente web en un navegador actual hacia ese proxy, la conexión ya lo usa |
-| Firma de las versiones | ECDSA P-256 | **No** | Firma doble: ECDSA + ML-DSA-65 (las versiones nuevas comprueban las dos) |
+| Conexión con el servidor (TLS 1.3): intercambio de claves | Híbrido X25519MLKEM768 (X25519 + ML-KEM-768) con la app, Chrome/Edge y Safari desde iOS/macOS 26; X25519 con clientes más antiguos | **Sí** con los clientes actuales: lo grabado hoy no se podrá descifrar mañana | Hecho (0.9.22, comprobado: ver abajo) |
+| Conexión con el servidor: certificado | ECDSA P-256 | No, pero solo importa en el momento de conectar (no se puede «grabar ahora y romper después») | Cuando los navegadores admitan certificados postcuánticos |
+| Firma de las versiones | Doble: ECDSA P-256 + ML-DSA-65 | **Sí**: para colar una versión hay que romper las dos | Hecho (0.9.22) |
+| Instalar la APK como actualización | Firma de Android de la APK | No (depende de Android) | Cuando Android lo admita |
 | Datos de las huchas en el servidor | Sin cifrar (quien administra el servidor puede leerlos) | — | **Cifrado de extremo a extremo** por hucha (activado por defecto, se puede quitar): XChaCha20-Poly1305 / AES-256 (resisten), claves que salen de tu contraseña con Argon2id y, en las huchas compartidas, la clave de la hucha envuelta para cada miembro con X25519 + ML-KEM-768 |
 
-Fases: 1) verificación en dos pasos y esta tabla (0.9.19); 2) firma doble de las versiones y TLS postcuántico (elegir
-librerías de ML-KEM y ML-DSA con buena reputación: no se escribe criptografía a mano); 3) cifrado de extremo a extremo
-de las huchas personales; 4) de las huchas compartidas. Con el cifrado de extremo a extremo, el servidor (y sus copias)
+Fases: 1) verificación en dos pasos y esta tabla (0.9.19); 2) firma doble de las versiones y TLS postcuántico (0.9.22);
+3) cifrado de extremo a extremo de las huchas personales; 4) de las huchas compartidas.
+
+Cómo quedó la fase 2:
+
+- **TLS**: no hizo falta escribir nada. El BoringSSL (de Google) que traen Dart y Flutter ya hace el intercambio híbrido
+  X25519MLKEM768, en el servidor y en la app. Comprobado con un servidor que **solo** acepta ese intercambio: la app de
+  Android y Chrome conectan; y el servidor de TupuCash lo negocia con OpenSSL 3.5 (una prueba lo vigila en cada
+  versión). Safari lo hace desde iOS/macOS 26, según Apple. Los clientes antiguos siguen entrando con X25519.
+- **Firma de las versiones**: se firma con OpenSSL 3.5. Para **comprobar** la firma ML-DSA en el servidor no hay
+  librería de Dart con buena reputación, así que la comprobación está escrita siguiendo la norma FIPS 204, paso a paso
+  (solo comprobar: no maneja nada secreto). Pasa los vectores de prueba oficiales de NIST (las firmas buenas y las
+  manipuladas) y firmas hechas con OpenSSL. Y como la firma ECDSA sigue siendo obligatoria, aunque esa comprobación
+  tuviera un fallo, la seguridad nunca bajaría de la de antes. Con el cifrado de extremo a extremo, el servidor (y sus copias)
 solo guarda datos cifrados: ve cuántas filas hay, de qué tabla y cuándo cambian, pero no qué dicen.
 
 ## Compilar

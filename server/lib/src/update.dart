@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:pointycastle/export.dart' show SHA256Digest;
 
+import 'ml_dsa.dart';
 import 'version.dart';
 
 /// Dónde se publican las versiones (lista pública de GitHub).
@@ -17,6 +18,54 @@ const updateRepo = 'v4lv3rd3/TupuCash';
 const releasePublicKey = '''-----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELZK9UeuDMFCXYF+GA3Xx8guzZ4La
 4K6Kb5ANHcFrx7i1va2WsKn03XLHf0XkRkRoc0wdVYWXYhCSlQ281mMOIQ==
+-----END PUBLIC KEY-----''';
+
+/// Segunda clave de las versiones, **postcuántica** (ML-DSA-65, FIPS 204): firma las mismas sumas
+/// (`SHA256SUMS.txt.mldsa65.sig`, con OpenSSL 3.5). Desde la 0.9.22 el actualizador exige las dos firmas: para colar
+/// una versión habría que romper ECDSA **y** ML-DSA (un ordenador cuántico capaz de lo primero no basta).
+const releaseMlDsaPublicKey = '''-----BEGIN PUBLIC KEY-----
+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
+wIqbS4di
 -----END PUBLIC KEY-----''';
 
 /// Fichero que el servidor (sin privilegios) crea para pedir la actualización; lo vigila `tupucash-update.path`.
@@ -182,14 +231,23 @@ bool verifySums(Uint8List sums, Uint8List signatureDer, {String publicKeyPem = r
   }
 }
 
+/// Comprueba la firma postcuántica (ML-DSA-65) de `SHA256SUMS.txt` con [publicKeyPem].
+bool verifySumsMlDsa(Uint8List sums, Uint8List signature, {String publicKeyPem = releaseMlDsaPublicKey}) {
+  try {
+    return MlDsa65.verify(MlDsa65.publicKeyFromPem(publicKeyPem), sums, signature);
+  } catch (_) {
+    return false;
+  }
+}
+
 String sha256Hex(Uint8List data) => SHA256Digest().process(data).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 
-/// El actualizador (como root, lo lanza `tupucash-update.service`): baja la última versión de GitHub, comprueba la
-/// firma y el SHA-256 del paquete, y la instala con su `install.sh`. Nunca instala una versión igual o más vieja que la
-/// que hay.
+/// El actualizador (como root, lo lanza `tupucash-update.service`): baja la última versión de GitHub, comprueba las
+/// dos firmas (ECDSA y ML-DSA-65) y el SHA-256 del paquete, y la instala con su `install.sh`. Nunca instala una versión
+/// igual o más vieja que la que hay.
 class SelfUpdater {
   final Fetch fetch;
-  final String stateDir, publicKeyPem, current, arch;
+  final String stateDir, publicKeyPem, mlDsaPublicKeyPem, current, arch;
 
   /// Ejecuta el instalador del paquete descomprimido en [dir]; devuelve el código de salida.
   final Future<int> Function(String dir) install;
@@ -197,6 +255,7 @@ class SelfUpdater {
     Fetch? fetch,
     this.stateDir = updateStateDir,
     this.publicKeyPem = releasePublicKey,
+    this.mlDsaPublicKeyPem = releaseMlDsaPublicKey,
     this.current = serverVersion,
     String? arch,
     Future<int> Function(String dir)? install,
@@ -243,8 +302,13 @@ class SelfUpdater {
       }
       final sums = await fetch(Uri.parse(url('SHA256SUMS.txt')), 64 * 1024);
       final sig = await fetch(Uri.parse(url('SHA256SUMS.txt.sig')), 4 * 1024);
+      final pqSig = await fetch(Uri.parse(url('SHA256SUMS.txt.mldsa65.sig')), 8 * 1024);
       if (!verifySums(sums, sig, publicKeyPem: publicKeyPem)) {
         throw StateError('La firma de la versión ${rel.version} no es la del proyecto: no se instala');
+      }
+      // Las dos: la de siempre y la postcuántica.
+      if (!verifySumsMlDsa(sums, pqSig, publicKeyPem: mlDsaPublicKeyPem)) {
+        throw StateError('La firma postcuántica (ML-DSA) de la versión ${rel.version} no es la del proyecto: no se instala');
       }
       final want = RegExp('^([0-9a-f]{64})\\s+\\*?${RegExp.escape(name)}\$', multiLine: true).firstMatch(utf8.decode(sums))?.group(1);
       if (want == null) throw StateError('SHA256SUMS.txt no incluye $name');

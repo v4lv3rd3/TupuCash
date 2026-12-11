@@ -1183,14 +1183,14 @@ packages:
       path: "../packages/core"
       relative: true
     source: path
-    version: "0.9.21"
+    version: "0.9.22"
   tupucash_server:
     dependency: "direct dev"
     description:
       path: "../server"
       relative: true
     source: path
-    version: "0.9.21"
+    version: "0.9.22"
   typed_data:
     dependency: "direct main"
     description:
