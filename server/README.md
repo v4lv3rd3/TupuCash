@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.17**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.18**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base). Desde la 0.9.12 sirve también el **cliente web** (la app
 > en el navegador del ordenador o del iPhone).
@@ -16,8 +16,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.17-linux-x64.tar.gz
-   cd tupucash-server-0.9.17-linux-x64
+   tar xzf tupucash-server-0.9.18-linux-x64.tar.gz
+   cd tupucash-server-0.9.18-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -92,8 +92,9 @@ Safari no instala como app una web con certificado propio (ni funciona sin conex
 certificado (Caddy con tu dominio, Tailscale con el suyo…), como en *Opciones* más abajo, con
 `TUPUCASH_TRUSTED_PROXIES`. Con el certificado propio se puede usar en el ordenador aceptando el aviso del navegador.
 
-Un administrador ve en el cliente web, en **Más**, un enlace al **panel de administración** (y el panel tiene uno al
-cliente). Es solo un enlace a la misma dirección con el puerto del otro: el servidor nunca hace de puente. Si desde
+Un administrador ve en el cliente web, abajo del todo de **Más**, un selector **Cliente / Admin** para pasar al **panel
+de administración** en la misma pestaña (y el panel tiene el mismo selector abajo de su menú). Es solo un enlace a la
+misma dirección con el puerto del otro: el servidor nunca hace de puente. Si desde
 donde estás no llegas al puerto del panel, o el panel no admite esa red (`TUPUCASH_ADMIN_ALLOW`, por defecto solo la
 de casa), el enlace no sale.
 

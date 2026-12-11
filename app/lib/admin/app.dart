@@ -6,6 +6,8 @@ import 'admin_strings.dart';
 import 'client.dart';
 import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart';
 import 'pages.dart';
+import '../platform/open_url.dart';
+import '../ui/app_switch.dart';
 
 /// Color de acento del panel (se guarda en el servidor, por administrador).
 final adminAccent = ValueNotifier<String>('green');
@@ -210,8 +212,49 @@ class AdminShell extends StatefulWidget {
   State<AdminShell> createState() => _AdminShellState();
 }
 
-class _AdminShellState extends State<AdminShell> {
+/// «Atrás» del navegador (y el gesto de Android): Flutter ya cierra solo las páginas y diálogos abiertos encima; sin
+/// nada encima, aquí se cierra el menú lateral o se vuelve a la sección anterior, en vez de salir del panel.
+class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
   int index = 0;
+
+  @override
+  Future<bool> didPopRoute() async {
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false; // hay algo encima: lo cierra Flutter
+    return _back();
+  }
+
+  /// Secciones por las que se ha pasado (para «atrás» del navegador).
+  final _visited = <int>[];
+  final _scaffold = GlobalKey<ScaffoldState>();
+
+  void _go(int i) {
+    if (i == index) return;
+    // Sin repetir (ir y volver entre dos no alarga el camino de vuelta) y con un tope.
+    _visited
+      ..remove(index)
+      ..remove(i)
+      ..add(index);
+    if (_visited.length > 10) _visited.removeAt(0);
+    setState(() => index = i);
+  }
+
+  /// «Atrás» del navegador sin nada encima: cerrar el menú o volver a la sección anterior.
+  bool _back() {
+    if (_scaffold.currentState?.isDrawerOpen ?? false) {
+      _scaffold.currentState!.closeDrawer();
+      return true;
+    }
+    if (_visited.isEmpty || !mounted) return false;
+    setState(() => index = _visited.removeLast());
+    return true;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   /// Enlace al cliente web (la misma dirección con su puerto), si el servidor lo sirve.
   String? clientUrl;
@@ -219,6 +262,7 @@ class _AdminShellState extends State<AdminShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.client.get('session').then((r) {
       final u = Uri.tryParse(r['clientUrl'] as String? ?? '');
       if (mounted && u != null && (u.scheme == 'https' || u.scheme == 'http') && u.host.isNotEmpty) setState(() => clientUrl = u.toString());
@@ -230,7 +274,7 @@ class _AdminShellState extends State<AdminShell> {
     final s = context.a;
     final ac = context.accent;
     final sections = <(IconData, String, Widget Function())>[
-      (Icons.dashboard_rounded, s.summary, () => SummaryPage(client: widget.client, go: (i) => setState(() => index = i))),
+      (Icons.dashboard_rounded, s.summary, () => SummaryPage(client: widget.client, go: _go)),
       (Icons.people_alt_rounded, s.users, () => UsersPage(client: widget.client, me: widget.user['id'] as String)),
       (Icons.savings_rounded, s.jars, () => JarsPage(client: widget.client)),
       (Icons.confirmation_number_rounded, s.invites, () => InvitesPage(client: widget.client)),
@@ -253,8 +297,6 @@ class _AdminShellState extends State<AdminShell> {
             padding: const EdgeInsets.only(right: 4),
             child: Center(child: Text(widget.user['username'] as String, style: T.tx(13, FontWeight.w600, T.textDim))),
           ),
-        if (clientUrl != null)
-          IconButton(tooltip: s.openClient, onPressed: () => openUrl(clientUrl!), icon: const Icon(Icons.open_in_new_rounded)),
         IconButton(tooltip: s.logout, onPressed: widget.onOut, icon: const Icon(Icons.logout_rounded)),
         const SizedBox(width: 8),
       ],
@@ -270,7 +312,7 @@ class _AdminShellState extends State<AdminShell> {
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: () {
-              setState(() => index = i);
+              _go(i);
               if (!wide) Navigator.of(context).maybePop();
             },
             child: Padding(
@@ -305,7 +347,13 @@ class _AdminShellState extends State<AdminShell> {
           ),
         ]),
       ),
-      for (var i = 0; i < sections.length; i++) item(i),
+      Expanded(child: SingleChildScrollView(child: Column(children: [for (var i = 0; i < sections.length; i++) item(i)]))),
+      // Abajo del todo: cambiar al cliente web (misma pestaña, su puerto).
+      if (clientUrl != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+          child: Center(child: AppSwitch(inAdmin: true, clientLabel: s.clientApp, adminLabel: s.adminApp, onSwitch: () => goTo(clientUrl!))),
+        ),
     ]);
     if (wide) {
       return Scaffold(
@@ -319,6 +367,7 @@ class _AdminShellState extends State<AdminShell> {
       );
     }
     return Scaffold(
+      key: _scaffold,
       backgroundColor: T.bg,
       appBar: header,
       drawer: Drawer(backgroundColor: T.surf1, child: SafeArea(child: menu)),

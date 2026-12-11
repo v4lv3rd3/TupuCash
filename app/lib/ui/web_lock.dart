@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/debug_log.dart';
 import '../l10n/strings.dart';
+import '../platform/lock_form.dart';
 import '../l10n/sync_strings.dart';
 import '../platform/web_entry.dart';
 import '../state/providers.dart';
@@ -205,17 +206,23 @@ class _PasswordLockState extends ConsumerState<_PasswordLock> {
     super.dispose();
   }
 
-  Future<void> _go() async {
+  /// El formulario HTML (en el navegador): lo que leen Bitwarden y los gestores de contraseñas.
+  HtmlLockForm? form;
+
+  Future<void> _go([String? typed]) async {
     final s = context.s;
     final session = ref.read(syncProvider).session;
-    if (busy || ctrl.text.isEmpty || session == null) return;
+    final password = typed ?? ctrl.text;
+    if (busy || password.isEmpty || session == null) return;
     setState(() {
       busy = true;
       error = null;
     });
+    form?.setBusy(true);
     try {
-      await session.api().call('POST', '/api/auth/verify', {'password': ctrl.text});
+      await session.api().call('POST', '/api/auth/verify', {'password': password});
       ctrl.clear();
+      form?.clear();
       widget.onUnlocked();
       return;
     } on SyncError catch (e) {
@@ -233,14 +240,22 @@ class _PasswordLockState extends ConsumerState<_PasswordLock> {
     }
     if (mounted) {
       setState(() => busy = false);
+      form?.setBusy(false);
       // Lo escrito queda seleccionado (al teclear se sustituye) y el campo sigue con el foco.
-      ctrl.selection = TextSelection(baseOffset: 0, extentOffset: ctrl.text.length);
-      focus.requestFocus();
+      if (form != null) {
+        form!.selectAll();
+      } else {
+        ctrl.selection = TextSelection(baseOffset: 0, extentOffset: ctrl.text.length);
+        focus.requestFocus();
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    // El usuario de la sesión (al recargar, llega un poco después que esta pantalla): al formulario HTML.
+    final username = ref.watch(syncProvider.select((x) => x.session?.username ?? ''));
+    form?.setUsername(username);
     final s = context.s;
     final a = context.accent;
     return Material(
@@ -258,24 +273,37 @@ class _PasswordLockState extends ConsumerState<_PasswordLock> {
                 const SizedBox(height: 6),
                 Text(s.lockedPasswordSub, textAlign: TextAlign.center, style: T.tx(13, FontWeight.w500, T.textDim)),
                 const SizedBox(height: 20),
-                AutofillGroup(
-                  child: TextField(
-                    controller: ctrl,
-                    focusNode: focus,
-                    autofocus: true,
-                    obscureText: true,
-                    readOnly: busy,
-                    autofillHints: const [AutofillHints.password],
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => _go(),
-                    decoration: InputDecoration(labelText: s.syncPassword, errorText: error),
+                if (HtmlLockForm.supported) ...[
+                  (form ??= HtmlLockForm(
+                    username: username,
+                    userLabel: s.syncUser,
+                    passwordLabel: s.syncPassword,
+                    buttonLabel: s.unlock,
+                    colors: LockFormColors(field: _css(T.surf2), text: _css(T.text), dim: _css(T.textDim), accent: _css(a.color), onAccent: _css(a.ink)),
+                    onSubmit: _go,
+                  ))
+                      .build(context),
+                  if (error != null) Text(error!, textAlign: TextAlign.center, style: T.tx(13, FontWeight.w600, T.expense)),
+                ] else ...[
+                  AutofillGroup(
+                    child: TextField(
+                      controller: ctrl,
+                      focusNode: focus,
+                      autofocus: true,
+                      obscureText: true,
+                      readOnly: busy,
+                      autofillHints: const [AutofillHints.password],
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _go(),
+                      decoration: InputDecoration(labelText: s.syncPassword, errorText: error),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(onPressed: busy ? null : _go, child: Text(s.unlock)),
-                ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(onPressed: busy ? null : _go, child: Text(s.unlock)),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 widget.footer,
               ]),
@@ -286,6 +314,8 @@ class _PasswordLockState extends ConsumerState<_PasswordLock> {
     );
   }
 }
+
+String _css(Color c) => 'rgba(${(c.r * 255).round()},${(c.g * 255).round()},${(c.b * 255).round()},${c.a.toStringAsFixed(3)})';
 
 /// Ajustes → Seguridad en el cliente web: tras cuánto sin usar se bloquea y el PIN de este navegador.
 class WebSecurityPanel extends ConsumerWidget {

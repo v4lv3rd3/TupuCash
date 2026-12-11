@@ -166,10 +166,10 @@ void main() {
       await settle();
       expect(calls, contains('POST login'));
       expect(find.text('Resumen'), findsWidgets);
-      expect(find.byTooltip('Abrir el cliente web (otra pestaña)'), findsOneWidget, reason: 'enlace al cliente web');
       await shot('resumen');
 
       final wide = w >= 900;
+      if (wide) expect(find.text('Cliente'), findsOneWidget, reason: 'cambiar al cliente web, abajo del menú');
       for (final section in ['Usuarios', 'Huchas', 'Invitaciones', 'Copias', 'Errores', 'Configuración', 'Registro']) {
         if (!wide) {
           await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));
@@ -178,6 +178,21 @@ void main() {
         await tester.tap(find.text(section).last);
         await settle();
         await shot(section.toLowerCase());
+      }
+      // «Atrás» del navegador (o el gesto de Android): vuelve a la sección anterior en vez de salir; con el menú abierto,
+      // lo cierra.
+      String title() => (tester.widget<Text>(find.descendant(of: find.byType(AppBar).last, matching: find.byType(Text)).first)).data!;
+      expect(title(), 'Registro');
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(title(), 'Configuración');
+      if (!wide) {
+        await tester.tap(find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Scaffold).first)).openAppDrawerTooltip));
+        await settle();
+        await tester.binding.handlePopRoute();
+        await settle();
+        expect(find.byType(Drawer), findsNothing, reason: 'cierra el menú');
+        expect(title(), 'Configuración');
       }
       // Detalle de un usuario: los dispositivos con su nombre entero en una línea (no letra a letra en el móvil).
       if (!wide) {

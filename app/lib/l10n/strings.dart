@@ -1119,8 +1119,8 @@ class S {
   String get removeRemuneration => _('Quitar remuneración', 'Remove interest');
   String remunerationSummary(String rate, String freq) => _('$rate · $freq', '$rate · $freq');
 
-  String get adminPanel => _('Panel de administración', 'Admin panel');
-  String get adminPanelSub => _('Se abre en otra pestaña, en el puerto del panel', 'Opens in another tab, on the panel port');
+  String get clientApp => _('Cliente', 'Client');
+  String get adminApp => _('Admin', 'Admin');
 
   // ── Promociones de cuentas remuneradas ──
   String get promoQ => _('¿Es una promoción?', 'Is it a promotion?');

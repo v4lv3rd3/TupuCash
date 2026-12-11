@@ -1,2 +1,2 @@
-/// En el móvil no se abre nada (el enlace al panel solo sale en el cliente web).
-void openInNewTab(String url) {}
+/// En el móvil no se navega a otra web.
+void goTo(String url) {}
