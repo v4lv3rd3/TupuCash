@@ -27,6 +27,7 @@ import 'ui/web_lock.dart';
 import 'ui/guide.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
+import 'data/inflation.dart';
 import 'platform/info.dart';
 import 'platform/web_entry.dart';
 
@@ -195,6 +196,8 @@ class _TupuCashAppState extends ConsumerState<TupuCashApp> with WidgetsBindingOb
 
   @override
   Widget build(BuildContext context) {
+    // La inflación vive desde el arranque: así oye cada sincronización y trae los datos nuevos cuando tocan.
+    ref.listen(inflationProvider, (_, _) {});
     final settings = ref.watch(settingsProvider);
     if (Money.hidden != settings.privacy) {
       Money.hidden = settings.privacy;

@@ -12,7 +12,6 @@ import '../l10n/tutorial_strings.dart';
 import '../state/providers.dart';
 import '../state/sharing.dart';
 import '../state/sync_provider.dart';
-import '../platform/open_url.dart';
 import 'app_switch.dart';
 import 'backup_page.dart';
 import 'categories.dart';
@@ -179,7 +178,7 @@ class MorePage extends ConsumerWidget {
         if (ref.watch(adminPanelUrlProvider) case final url?)
             Padding(
               padding: const EdgeInsets.only(top: 20),
-              child: Center(child: AppSwitch(inAdmin: false, clientLabel: s.clientApp, adminLabel: s.adminApp, onSwitch: () => goTo(url))),
+              child: Center(child: AppSwitch(inAdmin: false, clientLabel: s.clientApp, adminLabel: s.adminApp, onSwitch: () => openAdminPanel(context, url))),
             ),
         const SizedBox(height: 24),
         Center(child: Text('TupuCash $appVersion · ${s.version}', style: T.tx(12, FontWeight.w500, T.textFaint))),
@@ -392,6 +391,7 @@ class SettingsPage extends ConsumerWidget {
               if (jar != null) const DefaultAccountRow(),
               switchRow(Icons.edit_note_rounded, s.qeDraftsOpt, s.qeDraftsOptSub, qe.drafts, n.setDrafts),
               switchRow(Icons.swipe_rounded, s.qeSwipeOpt, s.qeSwipeOptSub, qe.swipe, n.setSwipe),
+              switchRow(Icons.schedule_rounded, s.qeAskTimeOpt, s.qeAskTimeOptSub, qe.askTime, n.setAskTime),
             ]),
           );
         })),

@@ -32,6 +32,8 @@ void main() {
         db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
         repo = Repository(db);
         jarId = await repo.ensureDefaultJar('es');
+        // La pregunta de la hora al guardar tiene su propia prueba; aquí no es lo que se prueba.
+        await repo.setPref('qeAskTime', '0');
         await repo.setPref('tutorialDone', '1');
       });
     }
@@ -89,6 +91,50 @@ void main() {
     final key = '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
     final txns = (await tester.runAsync(() => (db.select(db.txns)..where((t) => t.scheduleId.equals(scs.single.id))).get()))!;
     expect(txns.map((t) => (t.date, t.status)), [(key, 'planned')]);
+  });
+
+  testWidgets('al guardar algo de hoy sin hora se pregunta: la de ahora, sin hora o no volver a preguntar', (tester) async {
+    await start(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
+    await tester.runAsync(() => container.read(quickEntryOptionsProvider.notifier).setAskTime(true));
+    void noSnack() => tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first).clearSnackBars();
+    Future<void> addExpense(String amount, String answer) async {
+      noSnack(); // el aviso de «Guardado» del anterior taparía el botón de guardar
+      await settle(tester);
+      final ctx = tester.element(find.byType(Scaffold).first);
+      // ignore: unawaited_futures
+      QuickEntryPage.open(ctx);
+      await settle(tester);
+      await tap(tester, find.text('Comida'));
+      if (find.text('Todo Comida').evaluate().isNotEmpty) await tap(tester, find.text('Todo Comida'));
+      await type(tester, amount);
+      await tap(tester, find.textContaining('Guardar gasto'));
+      expect(find.text('No tiene hora'), findsOneWidget);
+      await tap(tester, find.text(answer));
+    }
+
+    await addExpense('5', 'Sin hora');
+    await addExpense('7', 'La hora de ahora');
+    final txns = (await tester.runAsync(() => (db.select(db.txns)..where((t) => t.kind.equals('expense'))).get()))!;
+    expect(txns.length, 2);
+    expect(txns.where((t) => t.time == null).length, 1);
+    final timed = txns.firstWhere((t) => t.time != null).time!;
+    expect(RegExp(r'^\d{2}:\d{2}$').hasMatch(timed), isTrue);
+    // «No volver a preguntar»: la siguiente se guarda sin preguntar.
+    await addExpense('9', 'Sin hora y no volver a preguntar');
+    expect(container.read(quickEntryOptionsProvider).askTime, isFalse);
+    noSnack();
+    await settle(tester);
+    final ctx = tester.element(find.byType(Scaffold).first);
+    // ignore: unawaited_futures
+    QuickEntryPage.open(ctx);
+    await settle(tester);
+    await tap(tester, find.text('Comida'));
+    if (find.text('Todo Comida').evaluate().isNotEmpty) await tap(tester, find.text('Todo Comida'));
+    await type(tester, '3');
+    await tap(tester, find.textContaining('Guardar gasto'));
+    expect(find.text('No tiene hora'), findsNothing);
+    expect((await tester.runAsync(() => (db.select(db.txns)..where((t) => t.kind.equals('expense'))).get()))!.length, 4);
   });
 
   testWidgets('deuda desde la entrada rápida: persona nueva, le presto, y luego me devuelve parte', (tester) async {
@@ -214,6 +260,8 @@ void main() {
       db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
       repo = Repository(db);
       jarId = await repo.ensureDefaultJar('es');
+      // La pregunta de la hora al guardar tiene su propia prueba; aquí no es lo que se prueba.
+      await repo.setPref('qeAskTime', '0');
       await repo.setPref('tutorialDone', '1');
       final bank = await (db.select(db.accounts)..where((a) => a.name.equals('Banco'))).getSingle();
       final cash = await (db.select(db.accounts)..where((a) => a.name.equals('Efectivo'))).getSingle();
@@ -252,6 +300,8 @@ void main() {
       db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
       repo = Repository(db);
       jarId = await repo.ensureDefaultJar('es');
+      // La pregunta de la hora al guardar tiene su propia prueba; aquí no es lo que se prueba.
+      await repo.setPref('qeAskTime', '0');
       await repo.setPref('tutorialDone', '1');
       final acc = await (db.select(db.accounts)..where((a) => a.name.equals('Banco'))).getSingle();
       final cat = (await db.select(db.categories).get()).firstWhere((x) => x.kind == 'expense').id;

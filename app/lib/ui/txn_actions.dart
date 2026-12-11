@@ -42,6 +42,7 @@ EntryDraft draftFrom(TxnView v, {bool edit = false}) {
     note: v.txn.note,
     editTxnId: edit ? v.txn.id : null,
     date: edit ? parseDateKey(v.txn.date) : null,
+    time: edit ? v.txn.time : null,
     split: () {
       final cats = v.lines.where((l) => l.categoryId != null).toList();
       if (cats.length < 2) return null;
@@ -118,7 +119,8 @@ Future<void> showTxnActions(BuildContext context, WidgetRef ref, TxnView v) asyn
   // En una hucha compartida de solo lectura solo se ven los adjuntos; y quién lo apuntó, si fue otro.
   final edit = ref.read(canEditJarProvider);
   final author = authorName(ref.read(currentJarAccessProvider), ref.read(myUserIdProvider), v.txn.createdBy);
-  final r = await showOptionsSheet<String>(context, title: author == null ? _label(s, v) : '${_label(s, v)} · ${s.addedBy(author)}', options: [
+  final head = v.txn.time == null ? _label(s, v) : '${_label(s, v)} · ${v.txn.time}';
+  final r = await showOptionsSheet<String>(context, title: author == null ? head : '$head · ${s.addedBy(author)}', options: [
     if (edit && canDuplicate(v)) (label: s.edit, sub: s.editHint, trailing: null, value: 'edit', selected: false),
     if (edit && canDuplicate(v)) (label: s.duplicate, sub: s.duplicateHint, trailing: null, value: 'dup', selected: false),
     // Los adjuntos son ficheros del móvil: en el navegador no hay.
@@ -176,6 +178,7 @@ class TxnDetailPane extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           row(s.date, s.dayLabel(parseDateKey(v.txn.date), DateTime.now(), withMonth: true)),
+          if (v.txn.time != null) row(s.timeQ, v.txn.time!),
           if (v.account != null) row(s.account, v.toAccount == null ? v.account!.name : '${v.account!.name} → ${v.toAccount!.name}'),
           if (cat != null) row(s.category, cat),
           if (v.txn.note.isNotEmpty) row(s.note, v.txn.note),

@@ -15,7 +15,11 @@ final adminAccent = ValueNotifier<String>('green');
 /// Panel de administración del servidor (Flutter web), con el mismo aspecto que la app.
 class AdminApp extends StatefulWidget {
   final AdminClient client;
-  const AdminApp({super.key, required this.client});
+
+  /// Dentro de la app: el usuario ya conocido (para entrar) y cómo volver a la app (el selector «Cliente»).
+  final String? username;
+  final VoidCallback? onClient;
+  const AdminApp({super.key, required this.client, this.username, this.onClient});
 
   @override
   State<AdminApp> createState() => _AdminAppState();
@@ -67,7 +71,8 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) => ValueListenableBuilder<String>(valueListenable: adminAccent, builder: (context, accent, _) => _build(accent));
 
   Widget _build(String accent) {
-    T.light = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.light;
+    // En el navegador, el claro u oscuro del sistema; dentro de la app, el de la app (no se toca su ajuste).
+    if (widget.onClient == null) T.light = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.light;
     final theme = buildTheme(Accent.byKey(accent));
     return MaterialApp(
       title: 'TupuCash · Admin',
@@ -82,10 +87,11 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
       home: checking
           ? Scaffold(backgroundColor: T.bg, body: const Center(child: CircularProgressIndicator()))
           : user == null
-              ? LoginPage(client: widget.client, onIn: (u) => setState(() => user = u))
+              ? LoginPage(client: widget.client, username: widget.username, onIn: (u) => setState(() => user = u))
               : AdminShell(
                   client: widget.client,
                   user: user!,
+                  onClient: widget.onClient,
                   onOut: () async {
                     try {
                       await widget.client.post('logout');
@@ -101,17 +107,22 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
 /// Entrar: usuario y contraseña de un administrador.
 class LoginPage extends StatefulWidget {
   final AdminClient client;
+  final String? username;
   final void Function(Map<String, dynamic> user) onIn;
-  const LoginPage({super.key, required this.client, required this.onIn});
+  const LoginPage({super.key, required this.client, this.username, required this.onIn});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final user = TextEditingController(), pass = TextEditingController();
+  late final user = TextEditingController(text: widget.username ?? '');
+  final pass = TextEditingController(), otp = TextEditingController();
   String? error;
   bool busy = false;
+
+  /// El servidor ha pedido el código de la verificación en dos pasos.
+  bool needOtp = false;
 
   Future<void> _go() async {
     if (busy || user.text.trim().isEmpty || pass.text.isEmpty) return;
@@ -120,9 +131,23 @@ class _LoginPageState extends State<LoginPage> {
       error = null;
     });
     try {
-      final r = await widget.client.post('login', {'username': user.text.trim(), 'password': pass.text});
+      final r = await widget.client.post('login', {
+        'username': user.text.trim(),
+        'password': pass.text,
+        if (needOtp) 'otp': otp.text.trim(),
+      });
       widget.onIn((r['user'] as Map).cast<String, dynamic>());
     } on AdminError catch (e) {
+      if (e.code == 'otp_required' || e.code == 'bad_otp') {
+        if (mounted) {
+          setState(() {
+            needOtp = true;
+            otp.clear();
+            error = e.code == 'bad_otp' ? context.a.tfBadOtp : context.a.tfNeedOtp;
+          });
+        }
+        return;
+      }
       if (mounted) setState(() => error = context.a.error(e.code, e.message));
     } finally {
       if (mounted) setState(() => busy = false);
@@ -164,7 +189,7 @@ class _LoginPageState extends State<LoginPage> {
                   const SizedBox(height: 20),
                   TextField(
                     controller: user,
-                    autofocus: true,
+                    autofocus: widget.username == null,
                     autofillHints: const [AutofillHints.username],
                     decoration: InputDecoration(labelText: s.username),
                     textInputAction: TextInputAction.next,
@@ -177,6 +202,18 @@ class _LoginPageState extends State<LoginPage> {
                     decoration: InputDecoration(labelText: s.password),
                     onSubmitted: (_) => _go(),
                   ),
+                  if (needOtp) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: otp,
+                      autofocus: true,
+                      keyboardType: TextInputType.text,
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: InputDecoration(labelText: s.tfCodeOrRecovery),
+                      onSubmitted: (_) => _go(),
+                    ),
+                  ],
                   if (error != null) ...[
                     const SizedBox(height: 12),
                     Text(error!, style: T.tx(13, FontWeight.w600, T.expense)),
@@ -206,7 +243,10 @@ class AdminShell extends StatefulWidget {
   final AdminClient client;
   final Map<String, dynamic> user;
   final VoidCallback onOut;
-  const AdminShell({super.key, required this.client, required this.user, required this.onOut});
+
+  /// Dentro de la app: volver a ella con el selector «Cliente» (en el navegador, la dirección del cliente).
+  final VoidCallback? onClient;
+  const AdminShell({super.key, required this.client, required this.user, required this.onOut, this.onClient});
 
   @override
   State<AdminShell> createState() => _AdminShellState();
@@ -349,10 +389,17 @@ class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
       ),
       Expanded(child: SingleChildScrollView(child: Column(children: [for (var i = 0; i < sections.length; i++) item(i)]))),
       // Abajo del todo: cambiar al cliente web (misma pestaña, su puerto).
-      if (clientUrl != null)
+      if (clientUrl != null || widget.onClient != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-          child: Center(child: AppSwitch(inAdmin: true, clientLabel: s.clientApp, adminLabel: s.adminApp, onSwitch: () => goTo(clientUrl!))),
+          child: Center(
+            child: AppSwitch(
+              inAdmin: true,
+              clientLabel: s.clientApp,
+              adminLabel: s.adminApp,
+              onSwitch: widget.onClient ?? () => goTo(clientUrl!),
+            ),
+          ),
         ),
     ]);
     if (wide) {

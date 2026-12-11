@@ -201,6 +201,9 @@ class Txns extends Table with SyncColumns {
   /// Fecha contable local `YYYY-MM-DD`.
   TextColumn get date => text()();
 
+  /// Hora local `HH:MM`, opcional (null = sin hora). La de un programado sale de su hora.
+  TextColumn get time => text().nullable()();
+
   /// `planned` | `paid`. «Vencida» se calcula.
   TextColumn get status => text().withDefault(const Constant('paid'))();
 
@@ -357,7 +360,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? openAppDatabase());
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -430,6 +433,11 @@ class AppDatabase extends _$AppDatabase {
             if (!sc.contains('arrival_days')) await m.addColumn(schedules, schedules.arrivalDays);
             final as = (await customSelect("PRAGMA table_info('assets')").get()).map((r) => r.read<String>('name')).toSet();
             if (!as.contains('min_fraction')) await m.addColumn(assets, assets.minFraction);
+          }
+          if (from < 14) {
+            // Hora opcional de cada movimiento.
+            final tx = (await customSelect("PRAGMA table_info('transactions')").get()).map((r) => r.read<String>('name')).toSet();
+            if (!tx.contains('time')) await m.addColumn(txns, txns.time);
           }
         },
       );

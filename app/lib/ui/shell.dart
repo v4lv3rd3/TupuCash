@@ -23,7 +23,6 @@ import 'budget.dart';
 import 'more.dart';
 import 'quick_entry.dart';
 import 'reports.dart';
-import '../platform/open_url.dart';
 import 'app_switch.dart';
 import 'theme.dart';
 import 'guided_tours.dart';
@@ -331,7 +330,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
                     if (ref.watch(adminPanelUrlProvider) case final url?)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),
-                        child: AppSwitch(inAdmin: false, compact: true, clientLabel: s.clientApp, adminLabel: s.adminApp, onSwitch: () => goTo(url)),
+                        child: AppSwitch(inAdmin: false, compact: true, clientLabel: s.clientApp, adminLabel: s.adminApp, onSwitch: () => openAdminPanel(context, url)),
                       ),
                 ]),
               ),

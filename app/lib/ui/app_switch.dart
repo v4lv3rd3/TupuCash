@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
+import '../platform/open_url.dart';
+import 'admin_in_app.dart';
 import 'theme.dart';
 
 /// Cambiar entre el cliente web y el panel de administración (SPEC §10.3), en la misma pestaña: dos opciones, la de
@@ -10,7 +13,7 @@ class AppSwitch extends StatelessWidget {
   final String clientLabel, adminLabel;
   final VoidCallback onSwitch;
 
-  /// Solo los iconos, uno encima del otro (abajo de la barra lateral, donde no caben los nombres).
+  /// Solo los iconos, uno al lado del otro como el grande (abajo de la barra lateral, donde no caben los nombres).
   final bool compact;
   const AppSwitch({super.key, required this.inAdmin, required this.clientLabel, required this.adminLabel, required this.onSwitch, this.compact = false});
 
@@ -33,19 +36,19 @@ class AppSwitch extends StatelessWidget {
               button: true,
               selected: on,
               label: label,
-              child: SizedBox(width: 44, height: 40, child: Icon(icon, size: 20, color: on ? a.light : T.textDim)),
+              child: SizedBox(width: 38, height: 36, child: Icon(icon, size: 19, color: on ? a.light : T.textDim)),
             ),
           ),
         ),
       );
     }
 
+    // Con el mismo borde redondeado que el grande, y cada mitad como uno de sus segmentos.
     return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(border: Border.all(color: T.outline), borderRadius: BorderRadius.circular(15)),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(border: Border.all(color: T.outline), borderRadius: BorderRadius.circular(14)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
         one(false, Icons.account_balance_wallet_rounded, clientLabel),
-        const SizedBox(height: 2),
         one(true, Icons.admin_panel_settings_rounded, adminLabel),
       ]),
     );
@@ -64,3 +67,9 @@ class AppSwitch extends StatelessWidget {
         },
       );
 }
+
+/// Pasar al panel: en el navegador, a su dirección en la misma pestaña; en la app, dentro de la propia app.
+/// La app solo habla https: un panel sin cifrar (servidor detrás de un proxy en casa, con `--tls off`) se abre en el
+/// navegador, no dentro de la app.
+void openAdminPanel(BuildContext context, String url) =>
+    kIsWeb || Uri.tryParse(url)?.scheme != 'https' ? goTo(url) : AdminInAppPage.open(context, url);

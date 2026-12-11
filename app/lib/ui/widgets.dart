@@ -117,7 +117,9 @@ class TxnTile extends ConsumerWidget {
 
     // En una hucha compartida, quién lo apuntó (si no fuiste tú).
     final by = authorName(ref.watch(currentJarAccessProvider), ref.watch(myUserIdProvider), t.createdBy);
-    final subLine = by == null ? sub : [s.byAuthor(by), if (sub.isNotEmpty) sub].join(' · ');
+    // La hora, si la tiene, delante.
+    final timed = t.time == null ? sub : [t.time!, if (sub.isNotEmpty) sub].join(' · ');
+    final subLine = by == null ? timed : [s.byAuthor(by), if (timed.isNotEmpty) timed].join(' · ');
 
     final amount = v.displayMinor;
     final amountColor = isTransfer ? T.textDim : (amount > 0 ? T.income : T.text);

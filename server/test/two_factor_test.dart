@@ -24,7 +24,7 @@ Future<(int, Map<String, dynamic>, Map<String, String>)> send(Handler h, String 
 void main() {
   test('TOTP: los vectores del RFC 6238 (SHA1) y base32', () {
     final secret = Totp.base32(Uint8List.fromList(utf8.encode('12345678901234567890')));
-    expect(secret, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+    expect(secret, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'); // gitleaks:allow (vector público del RFC 6238)
     // RFC 6238: T=59 → 94287082; T=1111111109 → 07081804; T=20000000000 → 65353130 (6 últimas cifras).
     expect(Totp.code(secret, 59 ~/ 30), '287082');
     expect(Totp.code(secret, 1111111109 ~/ 30), '081804');

@@ -44,6 +44,7 @@
     .check { display: flex; align-items: flex-start; gap: 10px; margin: 2px 0 10px 4px; font-size: 14px; color: var(--text); }
     .check input { width: 20px; height: 20px; margin: 1px 0 0; padding: 0; accent-color: var(--accent); flex: none; }
     .check small { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
+    #otpbox .link { background: none; border: 0; padding: 0 0 12px 4px; color: var(--accent, #2fbf83); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; width: auto; margin: 0; }
     #otpbox small { display: block; color: var(--dim); font-size: 12px; margin: -8px 0 12px 4px; }
     body { padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
   </style>
@@ -70,6 +71,7 @@
         <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters"
                spellcheck="false" maxlength="16">
         <small data-t="otpSub">Las 6 cifras de tu app de códigos (o un código de recuperación)</small>
+        <button type="button" id="otpmode" class="link" data-t="otpUseRecovery">Usar un código de recuperación</button>
       </div>
       <label class="check"><input id="shared" type="checkbox">
         <span><span data-t="shared">Ordenador compartido</span><small data-t="sharedSub">No se guarda nada: al cerrar la pestaña se borra todo</small></span></label>

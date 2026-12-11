@@ -6,7 +6,9 @@ import 'package:tupucash/data/db.dart';
 import 'package:tupucash/data/inflation.dart';
 import 'package:tupucash/data/repository.dart';
 import 'package:tupucash/state/providers.dart';
+import 'package:tupucash/state/sync_provider.dart';
 import 'package:tupucash/sync/sync_api.dart';
+import 'package:tupucash/sync/sync_engine.dart';
 import 'package:tupucash_core/tupucash_core.dart';
 
 void main() {
@@ -50,4 +52,29 @@ void main() {
     expect(() => inflationFromServer(() async => throw const SyncError(0, 'offline'), device: () async => fromIne, fallback: true),
         throwsA(isA<SyncError>()));
   });
+
+  test('tras cada sincronización la inflación se entera sola (la sincronización no la llama: sin círculo de Riverpod)', () async {
+    final db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
+    final repo = Repository(db);
+    await repo.setPref('inflation.source', 'server');
+    final fake = _Sync();
+    final c = ProviderContainer(overrides: [repositoryProvider.overrideWithValue(repo), syncProvider.overrideWith(() => fake)]);
+    addTearDown(c.dispose);
+    c.read(inflationProvider); // vive desde el arranque, como en la app
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    // Termina una sincronización: la inflación intenta pedir a su servidor (aquí no hay: falla sin romper nada).
+    fake.finished();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect((await repo.readPrefs())['inflation.asked'], isNotNull, reason: 'lo ha intentado tras la sincronización');
+    expect(c.read(syncProvider).error, isNull, reason: 'la sincronización no se entera de nada de la inflación');
+    await db.close();
+  });
+}
+
+class _Sync extends SyncController {
+  @override
+  SyncStatus build() => SyncStatus(
+        session: SyncSession(url: 'https://127.0.0.1:1', pin: null, more: const [], token: 't', userId: 'u', username: 'ana', deviceId: 'd'),
+      );
+  void finished() => state = state.copyWith(lastSync: DateTime.now());
 }

@@ -353,6 +353,8 @@ class S {
   String get lockApp => _('Bloquear la app', 'Lock the app');
   String get lockAppSub => _('Pide el PIN al abrirla y al volver tras 1 minuto fuera', 'Asks for the PIN when opening it and after 1 minute away');
   String get useBiometrics => _('Usar huella o cara', 'Use fingerprint or face');
+  String get useBiometricsSub => _('La cara solo funciona si tu móvil deja usarla en las apps: en muchos Android solo sirve para desbloquear el propio móvil, y entonces sale la huella.',
+      'Face only works if your phone lets apps use it: on many Android phones it only unlocks the phone itself, and then fingerprint is used.');
   String get changePin => _('Cambiar PIN', 'Change PIN');
   // Cliente web: bloqueo por inactividad.
   String get webLockAfter => _('Bloquear tras un rato sin usar', 'Lock after a while unused');
@@ -1039,6 +1041,13 @@ class S {
       : n == 1
           ? switch (f) { 'day' => everyDay, 'week' => everyWeek, 'year' => everyYear, _ => everyMonth }
           : every(n, unitName(f, n));
+  String get timeQ => _('Hora', 'Time');
+  String get noTimeQ => _('No tiene hora', 'It has no time');
+  String get timeNow => _('La hora de ahora', 'The current time');
+  String get noTimeNever => _('Sin hora y no volver a preguntar', 'No time, and don’t ask again');
+  String get noTimeNeverSub => _('Se puede volver a activar en Ajustes → Al apuntar', 'You can turn it back on in Settings → When entering');
+  String get qeAskTimeOpt => _('Preguntar la hora al guardar', 'Ask for the time when saving');
+  String get qeAskTimeOptSub => _('Si lo apuntado no tiene hora: la de ahora, elegir una o sin hora', 'If the entry has no time: the current one, pick one or none');
   String get allDay => _('Todo el día', 'All day');
   String get allDaySub => _('Te avisa a la hora de los avisos de ese día', 'Reminds you at the usual reminder time that day');
   String get atTime => _('A una hora', 'At a time');

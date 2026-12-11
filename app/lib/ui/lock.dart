@@ -656,6 +656,8 @@ class _SecurityPanelState extends ConsumerState<SecurityPanel> {
           SwitchListTile(
             secondary: Icon(Icons.fingerprint_rounded, color: T.textDim),
             title: Text(s.useBiometrics, style: T.tx(15, FontWeight.w600, T.text)),
+            // La cara solo si el móvil deja usarla en apps (muchos Android solo la usan para desbloquear el propio móvil).
+            subtitle: Text(s.useBiometricsSub, style: T.tx(12, FontWeight.w500, T.textDim)),
             value: bio,
             onChanged: (v) async {
               await repo.setPref('lockBio', v ? '1' : '0');

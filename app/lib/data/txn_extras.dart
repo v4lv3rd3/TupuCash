@@ -267,7 +267,7 @@ extension TxnExtras on Repository {
         AND (? IS NULL OR t.date >= ?) AND (? IS NULL OR t.date <= ?) AND (? IS NULL OR t.kind = ?)
         AND (? = '' OR LOWER(t.note) LIKE ? OR LOWER(t.reference) LIKE ? OR LOWER(c.name) LIKE ? OR LOWER(pc.name) LIKE ?
              OR LOWER(a.name) LIKE ? OR LOWER(p.name) LIKE ? OR LOWER(g.name) LIKE ? OR ABS(l.amount_minor) = ?)
-      ORDER BY t.date DESC, t.created_at DESC LIMIT ?
+      ORDER BY t.date DESC, COALESCE(t.time, strftime('%H:%M', t.created_at / 1000, 'unixepoch', 'localtime')) DESC, t.created_at DESC LIMIT ?
       ''',
       variables: [
         Variable.withString(jarId),

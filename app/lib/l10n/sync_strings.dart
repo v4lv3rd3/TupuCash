@@ -63,6 +63,11 @@ extension SyncStrings on S {
   String get tfRecoverySub => _t('Guárdalos en un sitio seguro (tu gestor de contraseñas, por ejemplo). Cada uno sirve una vez para entrar si pierdes el móvil. No se vuelven a enseñar.',
       'Keep them somewhere safe (your password manager, for example). Each one signs you in once if you lose your phone. They are not shown again.');
   String get tfCopy => _t('Copiar', 'Copy');
+  String get tfCopyKey => _t('Copiar la clave', 'Copy the key');
+  String get tfKeyCopied => _t('Clave copiada: pégala en tu app de códigos («Introducir clave»)', 'Key copied: paste it in your authenticator app (“Enter key”)');
+  String get tfUseRecovery => _t('Usar un código de recuperación', 'Use a recovery code');
+  String get tfUseApp => _t('Usar el código de la app', 'Use the app code');
+  String get tfRecoveryAsk => _t('Escribe uno de tus códigos de recuperación (sirve una sola vez).', 'Enter one of your recovery codes (it works once).');
   String get tfCopied => _t('Copiados', 'Copied');
   String get tfDone => _t('Hecho', 'Done');
   String get tfEnabled => _t('Verificación en dos pasos activada; se han cerrado tus otras sesiones', 'Two-step verification turned on; your other sessions were signed out');

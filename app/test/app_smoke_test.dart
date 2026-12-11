@@ -39,6 +39,8 @@ void main() {
       db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
       repo = Repository(db);
       jarId = await repo.ensureDefaultJar(locale);
+      // La pregunta de la hora al guardar tiene su propia prueba; aquí no es lo que se prueba.
+      await repo.setPref('qeAskTime', '0');
       await setup?.call();
     });
     tester.view.physicalSize = const Size(1080, 2340);

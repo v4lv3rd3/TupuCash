@@ -295,6 +295,7 @@ class Investments {
     required String categoryId,
     required double units,
     required String date,
+    String? time,
     String note = '',
   }) async {
     final asset = await assetOf(account);
@@ -303,7 +304,7 @@ class Investments {
     if (price == null) return null;
     final minor = (units * price * 100).round();
     final id = await repo.addIncomeExpense(jarId: account.jarId, kind: kind, accountId: account.id, currency: account.currency,
-        split: [(categoryId, minor)], date: date, note: note);
+        split: [(categoryId, minor)], date: date, time: time, note: note);
     final q = (units * _pow10(asset.scale)).round() * (kind == 'expense' ? -1 : 1);
     await (db.update(db.txnLines)..where((l) => l.transactionId.equals(id) & l.accountId.equals(account.id)))
         .write(TxnLinesCompanion(quantityMinor: Value(q), assetId: Value(asset.id), updatedAt: Value(nowMs())));
@@ -320,6 +321,7 @@ class Investments {
     required String categoryId,
     required double units,
     required String date,
+    Value<String?> time = const Value.absent(),
     String note = '',
   }) async {
     final asset = await assetOf(account);
@@ -328,7 +330,7 @@ class Investments {
     if (price == null) return null;
     final minor = (units * price * 100).round();
     await repo.updateTxn(txnId,
-        kind: kind, accountId: account.id, categoryId: categoryId, amountMinor: minor, currency: account.currency, date: date, note: note);
+        kind: kind, accountId: account.id, categoryId: categoryId, amountMinor: minor, currency: account.currency, date: date, time: time, note: note);
     final q = (units * _pow10(asset.scale)).round() * (kind == 'expense' ? -1 : 1);
     await (db.update(db.txnLines)..where((l) => l.transactionId.equals(txnId) & l.accountId.equals(account.id) & l.deletedAt.isNull()))
         .write(TxnLinesCompanion(quantityMinor: Value(q), assetId: Value(asset.id), updatedAt: Value(nowMs())));

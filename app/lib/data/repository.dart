@@ -415,7 +415,7 @@ class Repository {
       '''
       SELECT DISTINCT t.id AS id FROM transactions t JOIN transaction_lines l ON l.transaction_id = t.id
       WHERE l.account_id = ? AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND t.kind NOT IN ('opening', 'revaluation')
-      ORDER BY t.date DESC, t.created_at DESC LIMIT ?
+      ORDER BY t.date DESC, COALESCE(t.time, strftime('%H:%M', t.created_at / 1000, 'unixepoch', 'localtime')) DESC, t.created_at DESC LIMIT ?
       ''',
       variables: [Variable.withString(accountId), Variable.withInt(limit)],
       readsFrom: {db.txns, db.txnLines},
@@ -613,6 +613,7 @@ class Repository {
     required String currency,
     required List<(String categoryId, int amountMinor)> split,
     required String date,
+    String? time,
     String note = '',
     String status = 'paid',
   }) async {
@@ -623,7 +624,7 @@ class Repository {
     final now = nowMs();
     await db.transaction(() async {
       await db.into(db.txns).insert(TxnsCompanion.insert(
-          id: txnId, createdAt: now, updatedAt: now, jarId: jarId, date: date, kind: kind,
+          id: txnId, createdAt: now, updatedAt: now, jarId: jarId, date: date, time: Value(time), kind: kind,
           note: Value(note), status: Value(status)));
       await db.into(db.txnLines).insert(TxnLinesCompanion.insert(
           id: newId(), createdAt: now, updatedAt: now, jarId: jarId, transactionId: txnId,
@@ -648,13 +649,14 @@ class Repository {
     required String currency,
     String? toCurrency,
     required String date,
+    String? time,
     String note = '',
   }) async {
     final txnId = newId();
     final now = nowMs();
     await db.transaction(() async {
       await db.into(db.txns).insert(TxnsCompanion.insert(
-          id: txnId, createdAt: now, updatedAt: now, jarId: jarId, date: date, kind: 'transfer', note: Value(note)));
+          id: txnId, createdAt: now, updatedAt: now, jarId: jarId, date: date, time: Value(time), kind: 'transfer', note: Value(note)));
       await db.into(db.txnLines).insert(TxnLinesCompanion.insert(
           id: newId(), createdAt: now, updatedAt: now, jarId: jarId, transactionId: txnId,
           accountId: Value(fromAccountId), amountMinor: -amountMinor, currency: Value(currency),
@@ -680,6 +682,8 @@ class Repository {
     required String currency,
     String? toCurrency,
     required String date,
+    // Sin pasar, la hora se queda como estaba (quien no la conoce no la borra).
+    Value<String?> time = const Value.absent(),
     String note = '',
     List<(String categoryId, int amountMinor)>? split,
   }) async {
@@ -690,7 +694,7 @@ class Repository {
     final cleared = {for (final l in oldAccountLines) l.accountId!: l.cleared};
     await db.transaction(() async {
       await (db.update(db.txns)..where((t) => t.id.equals(txnId)))
-          .write(TxnsCompanion(kind: Value(kind), date: Value(date), note: Value(note), updatedAt: Value(now)));
+          .write(TxnsCompanion(kind: Value(kind), date: Value(date), time: time, note: Value(note), updatedAt: Value(now)));
       // Las líneas que ya existen se editan en su sitio (mismo ID) y solo en lo que cambia; las que faltan llevan un
       // ID determinista y las que sobran van a la papelera. Así, si dos dispositivos editan el mismo movimiento (uno
       // la nota, otro el importe), al sincronizar se juntan campo a campo en vez de quedar líneas duplicadas.
@@ -779,12 +783,16 @@ class Repository {
     });
   }
 
+  /// Dentro de un día, por hora: la suya o, sin hora, la de cuando se apuntó.
+  static final _dayTime = const CustomExpression<String>(
+      "COALESCE(transactions.time, strftime('%H:%M', transactions.created_at / 1000, 'unixepoch', 'localtime'))");
+
   /// Movimientos de una hucha entre dos fechas (incluidas), más recientes primero.
   Stream<List<TxnView>> watchTxns(String jarId, String from, String to) {
     final q = db.select(db.txns)
       ..where((t) =>
           t.jarId.equals(jarId) & t.deletedAt.isNull() & t.date.isBetweenValues(from, to) & t.kind.isNotIn(const ['opening', 'revaluation']))
-      ..orderBy([(t) => OrderingTerm.desc(t.date), (t) => OrderingTerm.desc(t.createdAt)]);
+      ..orderBy([(t) => OrderingTerm.desc(t.date), (_) => OrderingTerm.desc(_dayTime), (t) => OrderingTerm.desc(t.createdAt)]);
     return q.watch().asyncMap((txns) => _views(txns));
   }
 
@@ -793,7 +801,7 @@ class Repository {
     final q = db.select(db.txns)
       ..where((t) =>
           t.jarId.equals(jarId) & t.deletedAt.isNull() & t.date.isBetweenValues(from, to) & t.kind.isNotIn(const ['opening', 'revaluation']))
-      ..orderBy([(t) => OrderingTerm.desc(t.date), (t) => OrderingTerm.desc(t.createdAt)]);
+      ..orderBy([(t) => OrderingTerm.desc(t.date), (_) => OrderingTerm.desc(_dayTime), (t) => OrderingTerm.desc(t.createdAt)]);
     return _views(await q.get());
   }
 

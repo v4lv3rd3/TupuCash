@@ -42,6 +42,8 @@ void main() {
       db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
       repo = Repository(db);
       jarId = await repo.ensureDefaultJar('es');
+      // La pregunta de la hora al guardar tiene su propia prueba; aquí no es lo que se prueba.
+      await repo.setPref('qeAskTime', '0');
       btc = await repo.createAccount(jarId: jarId, name: 'BTC wirex', group: 'crypto', currency: 'EUR', openingMinor: 16000, locale: 'es');
       await repo.setPref('defaultAccount:$jarId', btc);
     });

@@ -116,11 +116,18 @@ Future<({InflationSeries? series, bool serverOld})> inflationFromServer(Future<M
 class InflationNotifier extends Notifier<InflationState> {
   Future<void>? _loading;
   DateTime? _askedAt;
+  Timer? _startTimer;
 
   @override
   InflationState build() {
     final connected = ref.watch(syncProvider.select((s) => s.connected));
+    // Tras cada sincronización, la inflación de tu servidor si toca (como mucho unas pocas veces al mes). Se escucha
+    // desde aquí, no al revés: la sincronización no depende de la inflación (si no, Riverpod ve un círculo).
+    ref.listen(syncProvider.select((s) => s.lastSync), (prev, next) {
+      if (next != null && next != prev) unawaited(refresh());
+    });
     _loading ??= Future.microtask(_load);
+    ref.onDispose(() => _startTimer?.cancel());
     final prev = stateOrNull;
     return (prev ?? InflationState(series: InflationSeries(bundledInflation))).copyWith(connected: connected);
   }
@@ -140,7 +147,12 @@ class InflationNotifier extends Notifier<InflationState> {
     // Lo guardado solo si es más nuevo que lo que viene con la app.
     final useSaved = saved != null && !saved.isEmpty && (saved.latest ?? '').compareTo(state.series.latest ?? '') >= 0;
     state = state.copyWith(series: useSaved ? saved : null, chosen: () => chosen, future: future, fixedPct: fixed.clamp(-50, 100).toDouble());
-    if (state.source == InflationSource.device) unawaited(_refresh(force: false));
+    // Sin servidor, este dispositivo. Se espera un poco: al arrancar, la sesión del servidor aún se está cargando, y con
+    // servidor (o en «Automático» conectado) lo trae la sincronización.
+    _startTimer?.cancel();
+    _startTimer = Timer(const Duration(seconds: 8), () {
+      if (state.source == InflationSource.device) unawaited(_refresh(force: false));
+    });
   }
 
   Future<void> setSource(InflationSource? v) async {

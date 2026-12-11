@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -178,6 +179,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       inUnits: inUnits,
       note: note,
       date: dateKey(date) == dateKey(now) ? null : date,
+      time: planTime,
       split: split,
       jarId: jarId,
       payee: details.payee,
@@ -280,6 +282,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         inUnits = d.inUnits;
         note = d.note;
         if (d.date != null) date = d.date!;
+        planTime = d.time;
         if (d.split != null && d.split!.length > 1) split = d.split;
         if (d.payee.isNotEmpty || d.tagIds.isNotEmpty) details = EntryDetails(payee: d.payee, tagIds: d.tagIds.toSet());
         dueDate = d.dueDate;
@@ -448,12 +451,22 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       }
       parts = <(String, int)>[(split!.first.$1, rest), ...others].where((p) => p.$2 > 0).toList();
     }
+    // Algo nuevo sin hora: se pregunta (la de ahora, elegir una o sin hora), salvo que se haya dicho que no. Ya comprobado
+    // que se puede guardar. Un día futuro ya la preguntó al elegirlo (y «todo el día» vale); un programado lleva la suya;
+    // durante una guía (hucha de prácticas) no se pregunta: cortaría los pasos.
+    if (planTime == null && editId == null && r == null && !_future &&
+        ref.read(quickEntryOptionsProvider).askTime && !ref.read(guideProvider).active) {
+      if (!await _askTime() || !mounted) {
+        if (mounted) setState(() => saving = false);
+        return;
+      }
+    }
     if (unitsSave && r == null) {
       // En unidades (0,0001 BTC): se apunta (o se cambia) por su valor al precio de ese día y con esas unidades exactas.
       final inv = ref.read(investmentsProvider);
       final done = editId == null
-          ? await inv.recordUnits(account: from, kind: _kindKey, categoryId: chosen!.id, units: expr.value, date: dateKey(date), note: note)
-          : await inv.updateUnits(editId, account: from, kind: _kindKey, categoryId: chosen!.id, units: expr.value, date: dateKey(date), note: note);
+          ? await inv.recordUnits(account: from, kind: _kindKey, categoryId: chosen!.id, units: expr.value, date: dateKey(date), time: planTime, note: note)
+          : await inv.updateUnits(editId, account: from, kind: _kindKey, categoryId: chosen!.id, units: expr.value, date: dateKey(date), time: Value(planTime), note: note);
       if (!mounted) return;
       if (done == null) {
         setState(() => saving = false);
@@ -483,6 +496,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
           currency: from.currency,
           toCurrency: to?.currency,
           date: dateKey(date),
+          time: Value(planTime),
           note: note,
           split: kind == EntryKind.transfer ? null : parts);
       txnId = editId;
@@ -506,10 +520,10 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       txnId = deterministicId('schedule:$scheduleId', dateKey(date));
     } else if (kind == EntryKind.transfer) {
       txnId = await repo.addTransfer(jarId: jar.id, fromAccountId: from.id, toAccountId: to!.id, amountMinor: minor,
-          currency: from.currency, toCurrency: to.currency, date: dateKey(date), note: note);
+          currency: from.currency, toCurrency: to.currency, date: dateKey(date), time: planTime, note: note);
     } else {
       txnId = await repo.addIncomeExpense(jarId: jar.id, kind: _kindKey, accountId: from.id, currency: from.currency,
-          split: parts ?? [(chosen!.id, minor)], date: dateKey(date), note: note);
+          split: parts ?? [(chosen!.id, minor)], date: dateKey(date), time: planTime, note: note);
     }
     // Detalles (no en los programados: se aplican a movimientos ya apuntados).
     if (scheduleId == null) await _applyDetails(jar.id, txnId);
@@ -527,6 +541,33 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         await repo.deleteTxn(txnId);
       },
     ));
+  }
+
+  /// «No tiene hora»: la de ahora (si es de hoy), elegir una, sin hora o sin hora y no volver a preguntar. False si se
+  /// cierra sin elegir (no se guarda).
+  Future<bool> _askTime() async {
+    final s = context.s;
+    final now = DateTime.now();
+    final isToday = dateKey(date) == dateKey(now);
+    final nowText = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final r = await showOptionsSheet<String>(context, title: s.noTimeQ, options: [
+      if (isToday) (label: s.timeNow, sub: nowText, trailing: null, value: 'now', selected: false),
+      (label: s.atTime, sub: null, trailing: null, value: 'pick', selected: false),
+      (label: s.noTime, sub: null, trailing: null, value: 'none', selected: false),
+      (label: s.noTimeNever, sub: s.noTimeNeverSub, trailing: null, value: 'never', selected: false),
+    ], icons: const {'now': Icons.access_time_filled_rounded, 'pick': Icons.schedule_rounded, 'none': Icons.schedule_outlined, 'never': Icons.notifications_off_outlined});
+    if (r == null || !mounted) return false;
+    switch (r) {
+      case 'now':
+        setState(() => planTime = nowText);
+      case 'pick':
+        final t = await pickTime(context, null);
+        if (t == null || !mounted) return false;
+        setState(() => planTime = t);
+      case 'never':
+        await ref.read(quickEntryOptionsProvider.notifier).setAskTime(false);
+    }
+    return true;
   }
 
   /// Apuntado lo que venía del borrador: el borrador ya no hace falta.
@@ -1193,15 +1234,18 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       final d0 = DateTime(today.year, today.month, today.day);
       final diff = d0.difference(DateTime(date.year, date.month, date.day)).inDays;
       if (diff < 0 && repeat == null) return '${s.shortDate(date)} · ${planTime ?? s.allDay}';
-      return switch (diff) { 0 => s.today, 1 => s.yesterday, 2 => s.dayBefore, _ => s.shortDate(date) };
+      final day = switch (diff) { 0 => s.today, 1 => s.yesterday, 2 => s.dayBefore, _ => s.shortDate(date) };
+      return planTime == null || repeat != null ? day : '$day · $planTime';
     }
 
     /// Hora de un día futuro: una concreta o todo el día.
     Future<void> pickPlanTime() async {
-      final r = await showOptionsSheet<bool>(context, title: s.planTimeQ, options: [
-        (label: s.allDay, sub: s.allDaySub, trailing: null, value: false, selected: planTime == null),
+      final r = await showOptionsSheet<bool>(context, title: _future ? s.planTimeQ : s.timeQ, options: [
+        _future
+            ? (label: s.allDay, sub: s.allDaySub, trailing: null, value: false, selected: planTime == null)
+            : (label: s.noTime, sub: null, trailing: null, value: false, selected: planTime == null),
         (label: s.atTime, sub: planTime, trailing: null, value: true, selected: planTime != null),
-      ], icons: {false: Icons.wb_sunny_outlined, true: Icons.schedule_rounded});
+      ], icons: {false: _future ? Icons.wb_sunny_outlined : Icons.schedule_outlined, true: Icons.schedule_rounded});
       if (r == null || !mounted) return;
       if (!r) return setState(() => planTime = null);
       final t = await pickTime(context, planTime);
@@ -1236,26 +1280,21 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         (label: s.yesterday, sub: s.shortDate(opts[1]), trailing: null, value: 1, selected: dateKey(date) == dateKey(opts[1])),
         (label: s.dayBefore, sub: s.shortDate(opts[2]), trailing: null, value: 2, selected: dateKey(date) == dateKey(opts[2])),
         (label: s.pickDate, sub: null, trailing: null, value: 3, selected: false),
-        // Día futuro: también la hora (o todo el día).
-        if (_future && repeat == null) (label: s.planTimeQ, sub: planTime ?? s.allDay, trailing: null, value: 4, selected: false),
+        // La hora (opcional; en un día futuro, o todo el día).
+        if (repeat == null)
+          (label: _future ? s.planTimeQ : s.timeQ, sub: planTime ?? (_future ? s.allDay : s.noTime), trailing: null, value: 4, selected: false),
       ]);
       if (r == null) return;
       _dirty = true;
       if (r == 4) return pickPlanTime();
       if (r < 3) {
-        return setState(() {
-          date = opts[r];
-          planTime = null;
-        });
+        return setState(() => date = opts[r]);
       }
       if (!mounted) return;
       final picked = await showDatePicker(
           context: context, initialDate: date, firstDate: DateTime(2000), lastDate: DateTime(today.year + 5));
       if (picked == null) return;
-      setState(() {
-        date = picked;
-        if (!_future) planTime = null;
-      });
+      setState(() => date = picked);
       // Un día futuro se planifica: ¿a qué hora?
       if (_future && repeat == null && widget.draft?.editTxnId == null) await pickPlanTime();
     }
@@ -1607,6 +1646,9 @@ class EntryDraft {
   final String? editTxnId;
   final DateTime? date;
 
+  /// Hora `HH:MM` (null = sin hora).
+  final String? time;
+
   /// Reparto entre categorías del original (categoría, céntimos) y de dónde copiar beneficiario y etiquetas.
   final List<(String, int)>? split;
   final String? sourceTxnId;
@@ -1638,6 +1680,7 @@ class EntryDraft {
       this.note = '',
       this.editTxnId,
       this.date,
+      this.time,
       this.split,
       this.sourceTxnId,
       this.unitsMinor,
@@ -1675,6 +1718,7 @@ class EntryDraft {
         if (inUnits) 'units': true,
         if (note.isNotEmpty) 'note': note,
         if (date != null) 'date': dateKey(date!),
+        if (time != null) 'time': time,
         if (split != null) 'split': [for (final (c, v) in split!) [c, v]],
         'jar': ?jarId,
         if (payee.isNotEmpty) 'payee': payee,
@@ -1700,6 +1744,7 @@ class EntryDraft {
       inUnits: j['units'] == true,
       note: j['note'] as String? ?? '',
       date: day(j['date']),
+      time: j['time'] is String && RegExp(r'^\d{2}:\d{2}$').hasMatch(j['time'] as String) ? j['time'] as String : null,
       split: (j['split'] as List?)?.map((p) => ((p as List)[0] as String, (p[1] as num).toInt())).toList(),
       jarId: j['jar'] as String?,
       payee: j['payee'] as String? ?? '',
@@ -1751,25 +1796,25 @@ class QuickDraftNotifier extends Notifier<EntryDraft?> {
 final quickDraftProvider = NotifierProvider<QuickDraftNotifier, EntryDraft?>(QuickDraftNotifier.new);
 
 /// Ajustes de la entrada rápida: guardar borrador al salir y deslizar para cambiar de tipo (los dos activos de inicio).
-class QuickEntryOptionsNotifier extends Notifier<({bool drafts, bool swipe})> {
+class QuickEntryOptionsNotifier extends Notifier<({bool drafts, bool swipe, bool askTime})> {
   bool _touched = false;
 
   @override
-  ({bool drafts, bool swipe}) build() {
+  ({bool drafts, bool swipe, bool askTime}) build() {
     _load();
-    return (drafts: true, swipe: true);
+    return (drafts: true, swipe: true, askTime: true);
   }
 
   Future<void> _load() async {
     try {
       final p = await ref.read(repositoryProvider).readPrefs();
-      if (!_touched) state = (drafts: p['qeDrafts'] != '0', swipe: p['qeSwipe'] != '0');
+      if (!_touched) state = (drafts: p['qeDrafts'] != '0', swipe: p['qeSwipe'] != '0', askTime: p['qeAskTime'] != '0');
     } catch (_) {}
   }
 
   Future<void> setDrafts(bool v) async {
     _touched = true;
-    state = (drafts: v, swipe: state.swipe);
+    state = (drafts: v, swipe: state.swipe, askTime: state.askTime);
     try {
       await ref.read(repositoryProvider).setPref('qeDrafts', v ? '1' : '0');
       if (!v) await ref.read(quickDraftProvider.notifier).clear();
@@ -1778,9 +1823,20 @@ class QuickEntryOptionsNotifier extends Notifier<({bool drafts, bool swipe})> {
     }
   }
 
+  /// Al guardar algo sin hora: preguntar si poner la de ahora, elegir una o dejarlo sin hora.
+  Future<void> setAskTime(bool v) async {
+    _touched = true;
+    state = (drafts: state.drafts, swipe: state.swipe, askTime: v);
+    try {
+      await ref.read(repositoryProvider).setPref('qeAskTime', v ? '1' : '0');
+    } catch (e, st) {
+      DebugLog.error('ajustes', e, st);
+    }
+  }
+
   Future<void> setSwipe(bool v) async {
     _touched = true;
-    state = (drafts: state.drafts, swipe: v);
+    state = (drafts: state.drafts, swipe: v, askTime: state.askTime);
     try {
       await ref.read(repositoryProvider).setPref('qeSwipe', v ? '1' : '0');
     } catch (e, st) {
@@ -1790,7 +1846,7 @@ class QuickEntryOptionsNotifier extends Notifier<({bool drafts, bool swipe})> {
 }
 
 final quickEntryOptionsProvider =
-    NotifierProvider<QuickEntryOptionsNotifier, ({bool drafts, bool swipe})>(QuickEntryOptionsNotifier.new);
+    NotifierProvider<QuickEntryOptionsNotifier, ({bool drafts, bool swipe, bool askTime})>(QuickEntryOptionsNotifier.new);
 
 /// «Gasto · Supermercado · 12,50 €» / «Deuda · Juan · 20,00 €»: para la barra del borrador.
 String draftSummary(S s, EntryDraft d, List<Category> cats, String currency, String locale) {

@@ -144,7 +144,7 @@ class Recurring {
           final paid = sc.autoPost && date.compareTo(today) <= 0;
           await db.into(db.txns).insert(
                 TxnsCompanion.insert(
-                  id: txnId, createdAt: now, updatedAt: now, jarId: sc.jarId, date: date, kind: sc.kind,
+                  id: txnId, createdAt: now, updatedAt: now, jarId: sc.jarId, date: date, time: Value(sc.time), kind: sc.kind,
                   note: Value(sc.note), status: Value(paid ? 'paid' : 'planned'),
                   scheduleId: Value(sc.id), occurrenceDate: Value(d),
                 ),

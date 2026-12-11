@@ -1,0 +1,4 @@
+# Falsos positivos revisados (gitleaks). Cada línea: commit:fichero:regla:línea.
+# Vector de prueba público del RFC 6238 («12345678901234567890» en base32), no es un secreto.
+4c0d460b8f5c275ff134d6dd71519d8c8df4b997:server/test/two_factor_test.dart:generic-api-key:27
+d429bf584fd345ae72b215604ff8a47a3e3de632:server/test/two_factor_test.dart:generic-api-key:27

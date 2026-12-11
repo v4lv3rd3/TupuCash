@@ -107,4 +107,27 @@ void main() {
     await db.close();
     await dir.delete(recursive: true);
   });
+
+  test('v13 → v14: hora opcional de cada movimiento (los de antes, sin hora)', () async {
+    final dir = await Directory.systemTemp.createTemp('tupucash_mig');
+    final file = File('${dir.path}/db.sqlite');
+    var db = AppDatabase(NativeDatabase(file));
+    final repo = Repository(db);
+    final jar = await repo.ensureDefaultJar('es');
+    final acc = (await db.select(db.accounts).get()).first.id;
+    final cat = (await db.select(db.categories).get()).firstWhere((c) => c.kind == 'expense').id;
+    await repo.addIncomeExpense(jarId: jar, kind: 'expense', accountId: acc, currency: 'EUR', split: [(cat, 500)], date: '2026-12-01');
+    await db.customStatement('ALTER TABLE transactions DROP COLUMN time');
+    await db.customStatement('PRAGMA user_version = 13');
+    await db.close();
+
+    db = AppDatabase(NativeDatabase(file));
+    final t = (await db.select(db.txns).get()).firstWhere((t) => t.kind == 'expense');
+    expect(t.time, isNull);
+    final id = await Repository(db).addIncomeExpense(jarId: jar, kind: 'expense', accountId: acc, currency: 'EUR', split: [(cat, 700)],
+        date: '2026-12-02', time: '10:30');
+    expect((await (db.select(db.txns)..where((x) => x.id.equals(id))).getSingle()).time, '10:30');
+    await db.close();
+    await dir.delete(recursive: true);
+  });
 }

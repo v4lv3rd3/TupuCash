@@ -3090,6 +3090,15 @@ class $TxnsTable extends Txns with TableInfo<$TxnsTable, Txn> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _timeMeta = const VerificationMeta('time');
+  @override
+  late final GeneratedColumn<String> time = GeneratedColumn<String>(
+    'time',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -3211,6 +3220,7 @@ class $TxnsTable extends Txns with TableInfo<$TxnsTable, Txn> {
     clock,
     jarId,
     date,
+    time,
     status,
     kind,
     note,
@@ -3294,6 +3304,12 @@ class $TxnsTable extends Txns with TableInfo<$TxnsTable, Txn> {
       );
     } else if (isInserting) {
       context.missing(_dateMeta);
+    }
+    if (data.containsKey('time')) {
+      context.handle(
+        _timeMeta,
+        time.isAcceptableOrUnknown(data['time']!, _timeMeta),
+      );
     }
     if (data.containsKey('status')) {
       context.handle(
@@ -3411,6 +3427,10 @@ class $TxnsTable extends Txns with TableInfo<$TxnsTable, Txn> {
         DriftSqlType.string,
         data['${effectivePrefix}date'],
       )!,
+      time: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}time'],
+      ),
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}status'],
@@ -3475,6 +3495,9 @@ class Txn extends DataClass implements Insertable<Txn> {
   /// Fecha contable local `YYYY-MM-DD`.
   final String date;
 
+  /// Hora local `HH:MM`, opcional (null = sin hora). La de un programado sale de su hora.
+  final String? time;
+
   /// `planned` | `paid`. «Vencida» se calcula.
   final String status;
 
@@ -3499,6 +3522,7 @@ class Txn extends DataClass implements Insertable<Txn> {
     required this.clock,
     required this.jarId,
     required this.date,
+    this.time,
     required this.status,
     required this.kind,
     required this.note,
@@ -3524,6 +3548,9 @@ class Txn extends DataClass implements Insertable<Txn> {
     map['clock'] = Variable<String>(clock);
     map['jar_id'] = Variable<String>(jarId);
     map['date'] = Variable<String>(date);
+    if (!nullToAbsent || time != null) {
+      map['time'] = Variable<String>(time);
+    }
     map['status'] = Variable<String>(status);
     map['kind'] = Variable<String>(kind);
     map['note'] = Variable<String>(note);
@@ -3560,6 +3587,7 @@ class Txn extends DataClass implements Insertable<Txn> {
       clock: Value(clock),
       jarId: Value(jarId),
       date: Value(date),
+      time: time == null && nullToAbsent ? const Value.absent() : Value(time),
       status: Value(status),
       kind: Value(kind),
       note: Value(note),
@@ -3598,6 +3626,7 @@ class Txn extends DataClass implements Insertable<Txn> {
       clock: serializer.fromJson<String>(json['clock']),
       jarId: serializer.fromJson<String>(json['jarId']),
       date: serializer.fromJson<String>(json['date']),
+      time: serializer.fromJson<String?>(json['time']),
       status: serializer.fromJson<String>(json['status']),
       kind: serializer.fromJson<String>(json['kind']),
       note: serializer.fromJson<String>(json['note']),
@@ -3625,6 +3654,7 @@ class Txn extends DataClass implements Insertable<Txn> {
       'clock': serializer.toJson<String>(clock),
       'jarId': serializer.toJson<String>(jarId),
       'date': serializer.toJson<String>(date),
+      'time': serializer.toJson<String?>(time),
       'status': serializer.toJson<String>(status),
       'kind': serializer.toJson<String>(kind),
       'note': serializer.toJson<String>(note),
@@ -3648,6 +3678,7 @@ class Txn extends DataClass implements Insertable<Txn> {
     String? clock,
     String? jarId,
     String? date,
+    Value<String?> time = const Value.absent(),
     String? status,
     String? kind,
     String? note,
@@ -3668,6 +3699,7 @@ class Txn extends DataClass implements Insertable<Txn> {
     clock: clock ?? this.clock,
     jarId: jarId ?? this.jarId,
     date: date ?? this.date,
+    time: time.present ? time.value : this.time,
     status: status ?? this.status,
     kind: kind ?? this.kind,
     note: note ?? this.note,
@@ -3692,6 +3724,7 @@ class Txn extends DataClass implements Insertable<Txn> {
       clock: data.clock.present ? data.clock.value : this.clock,
       jarId: data.jarId.present ? data.jarId.value : this.jarId,
       date: data.date.present ? data.date.value : this.date,
+      time: data.time.present ? data.time.value : this.time,
       status: data.status.present ? data.status.value : this.status,
       kind: data.kind.present ? data.kind.value : this.kind,
       note: data.note.present ? data.note.value : this.note,
@@ -3725,6 +3758,7 @@ class Txn extends DataClass implements Insertable<Txn> {
           ..write('clock: $clock, ')
           ..write('jarId: $jarId, ')
           ..write('date: $date, ')
+          ..write('time: $time, ')
           ..write('status: $status, ')
           ..write('kind: $kind, ')
           ..write('note: $note, ')
@@ -3750,6 +3784,7 @@ class Txn extends DataClass implements Insertable<Txn> {
     clock,
     jarId,
     date,
+    time,
     status,
     kind,
     note,
@@ -3774,6 +3809,7 @@ class Txn extends DataClass implements Insertable<Txn> {
           other.clock == this.clock &&
           other.jarId == this.jarId &&
           other.date == this.date &&
+          other.time == this.time &&
           other.status == this.status &&
           other.kind == this.kind &&
           other.note == this.note &&
@@ -3796,6 +3832,7 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
   final Value<String> clock;
   final Value<String> jarId;
   final Value<String> date;
+  final Value<String?> time;
   final Value<String> status;
   final Value<String> kind;
   final Value<String> note;
@@ -3817,6 +3854,7 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
     this.clock = const Value.absent(),
     this.jarId = const Value.absent(),
     this.date = const Value.absent(),
+    this.time = const Value.absent(),
     this.status = const Value.absent(),
     this.kind = const Value.absent(),
     this.note = const Value.absent(),
@@ -3839,6 +3877,7 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
     this.clock = const Value.absent(),
     required String jarId,
     required String date,
+    this.time = const Value.absent(),
     this.status = const Value.absent(),
     required String kind,
     this.note = const Value.absent(),
@@ -3866,6 +3905,7 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
     Expression<String>? clock,
     Expression<String>? jarId,
     Expression<String>? date,
+    Expression<String>? time,
     Expression<String>? status,
     Expression<String>? kind,
     Expression<String>? note,
@@ -3888,6 +3928,7 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
       if (clock != null) 'clock': clock,
       if (jarId != null) 'jar_id': jarId,
       if (date != null) 'date': date,
+      if (time != null) 'time': time,
       if (status != null) 'status': status,
       if (kind != null) 'kind': kind,
       if (note != null) 'note': note,
@@ -3913,6 +3954,7 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
     Value<String>? clock,
     Value<String>? jarId,
     Value<String>? date,
+    Value<String?>? time,
     Value<String>? status,
     Value<String>? kind,
     Value<String>? note,
@@ -3935,6 +3977,7 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
       clock: clock ?? this.clock,
       jarId: jarId ?? this.jarId,
       date: date ?? this.date,
+      time: time ?? this.time,
       status: status ?? this.status,
       kind: kind ?? this.kind,
       note: note ?? this.note,
@@ -3978,6 +4021,9 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
     }
     if (date.present) {
       map['date'] = Variable<String>(date.value);
+    }
+    if (time.present) {
+      map['time'] = Variable<String>(time.value);
     }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
@@ -4027,6 +4073,7 @@ class TxnsCompanion extends UpdateCompanion<Txn> {
           ..write('clock: $clock, ')
           ..write('jarId: $jarId, ')
           ..write('date: $date, ')
+          ..write('time: $time, ')
           ..write('status: $status, ')
           ..write('kind: $kind, ')
           ..write('note: $note, ')
@@ -17056,6 +17103,7 @@ typedef $$TxnsTableCreateCompanionBuilder = TxnsCompanion Function({
   Value<String> clock,
   required String jarId,
   required String date,
+  Value<String?> time,
   Value<String> status,
   required String kind,
   Value<String> note,
@@ -17078,6 +17126,7 @@ typedef $$TxnsTableUpdateCompanionBuilder = TxnsCompanion Function({
   Value<String> clock,
   Value<String> jarId,
   Value<String> date,
+  Value<String?> time,
   Value<String> status,
   Value<String> kind,
   Value<String> note,
@@ -17141,6 +17190,11 @@ class $$TxnsTableFilterComposer extends Composer<_$AppDatabase, $TxnsTable> {
 
   ColumnFilters<String> get date => $composableBuilder(
     column: $table.date,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get time => $composableBuilder(
+    column: $table.time,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -17248,6 +17302,11 @@ class $$TxnsTableOrderingComposer extends Composer<_$AppDatabase, $TxnsTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get time => $composableBuilder(
+    column: $table.time,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -17335,6 +17394,9 @@ class $$TxnsTableAnnotationComposer
   GeneratedColumn<String> get date =>
       $composableBuilder(column: $table.date, builder: (column) => column);
 
+  GeneratedColumn<String> get time =>
+      $composableBuilder(column: $table.time, builder: (column) => column);
+
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
 
@@ -17411,6 +17473,7 @@ class $$TxnsTableTableManager
                 Value<String> clock = const Value.absent(),
                 Value<String> jarId = const Value.absent(),
                 Value<String> date = const Value.absent(),
+                Value<String?> time = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> kind = const Value.absent(),
                 Value<String> note = const Value.absent(),
@@ -17432,6 +17495,7 @@ class $$TxnsTableTableManager
                 clock: clock,
                 jarId: jarId,
                 date: date,
+                time: time,
                 status: status,
                 kind: kind,
                 note: note,
@@ -17455,6 +17519,7 @@ class $$TxnsTableTableManager
                 Value<String> clock = const Value.absent(),
                 required String jarId,
                 required String date,
+                Value<String?> time = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 required String kind,
                 Value<String> note = const Value.absent(),
@@ -17476,6 +17541,7 @@ class $$TxnsTableTableManager
                 clock: clock,
                 jarId: jarId,
                 date: date,
+                time: time,
                 status: status,
                 kind: kind,
                 note: note,

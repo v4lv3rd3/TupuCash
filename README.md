@@ -15,11 +15,11 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.19) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.19) · [cómo montarlo](server/README.md) |
-| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.19) |
-| **Panel de administración** web del servidor | ✅ Disponible (0.9.19) |
-| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.19) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
+| **App Android** | ✅ Disponible (0.9.20) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.20) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.20) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.20) |
+| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.20) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
 tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Sincronizar*.
@@ -154,7 +154,7 @@ aparte y no viaja en las copias de seguridad.
 | Estado de la red, segundo plano, vibración | Los añaden las librerías de notificaciones; no se usan para nada más |
 
 **Verificación en dos pasos** (con servidor): en Ajustes → Seguridad, con cualquier app de códigos (Aegis, Google
-Authenticator…). Al entrar en un dispositivo o navegador nuevo, y en el panel, se pide además el código. Al activarla
+Authenticator…; si no puedes escanear el QR, copia la clave). Al entrar en un dispositivo o navegador nuevo, y en el panel, se pide además el código. Al activarla
 se dan 10 códigos de recuperación de un solo uso; si pierdes el móvil, un administrador te la puede quitar desde el
 panel (queda en el registro).
 

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
@@ -49,6 +51,8 @@ void main() {
     setAdmin(tester, 'https://casa.lan:8444/');
     await tester.pump();
     expect(find.byWidgetPredicate((w) => w is AppSwitch && w.compact), findsOneWidget, reason: 'en la barra lateral');
+    final shots = Platform.environment['SHOTS_DIR'];
+    if (shots != null) await expectLater(find.byType(MaterialApp), matchesGoldenFile('$shots/tablet-cliente-admin.png'));
     await tester.tap(find.text('Más').last);
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     expect(find.byWidgetPredicate((w) => w is AppSwitch && !w.compact), findsOneWidget, reason: 'abajo de Más');

@@ -28,6 +28,8 @@ void main() {
       db = AppDatabase(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
       repo = Repository(db);
       jarId = await repo.ensureDefaultJar('es');
+      // La pregunta de la hora al guardar tiene su propia prueba; aquí no es lo que se prueba.
+      await repo.setPref('qeAskTime', '0');
       cash = await (db.select(db.accounts)..where((a) => a.name.equals('Efectivo'))).getSingle();
       bank = await (db.select(db.accounts)..where((a) => a.name.equals('Banco'))).getSingle();
       await repo.setPref('defaultAccount:$jarId', cash.id); // predeterminada de la hucha: Efectivo

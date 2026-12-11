@@ -35,6 +35,8 @@ class AdminS {
       'Scan the code with your authenticator app (Aegis, Google Authenticator…) or type the key by hand. Then enter the code it shows.');
   String get tfKey => _('Clave', 'Key');
   String get tfCode => _('Código', 'Code');
+  String get tfNeedOtp => _('Escribe el código de tu app de códigos', 'Enter the code from your authenticator app');
+  String get tfBadOtp => _('El código no es válido (o ya se usó)', 'The code is not valid (or was already used)');
   String get tfCodeOrRecovery => _('Código de la app (o de recuperación)', 'App code (or a recovery code)');
   String get tfRecoveryTitle => _('Códigos de recuperación', 'Recovery codes');
   String get tfRecoverySub => _('Guárdalos en un sitio seguro. Cada uno sirve una vez para entrar si pierdes el móvil. No se vuelven a enseñar.',
@@ -324,6 +326,9 @@ class AdminS {
   /// Mensaje de un error de la API.
   String error(String code, String? message) => switch (code) {
         'bad_credentials' => badCredentials,
+        'too_large' => _('Demasiado grande para traerlo aquí', 'Too large to fetch here'),
+        'bad_otp' => tfBadOtp,
+        'otp_required' => tfNeedOtp,
         'too_many_attempts' => tooMany,
         'last_admin' => lastAdmin,
         'self' => cantDeleteSelf,

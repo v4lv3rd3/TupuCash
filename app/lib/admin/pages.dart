@@ -1729,7 +1729,7 @@ class _BackupsPageState extends State<BackupsPage> {
                         children: [
                           IconButton(
                             tooltip: s.download,
-                            onPressed: () => widget.client.download('backups/${b['name']}'),
+                            onPressed: () => run(context, () => widget.client.download('backups/${b['name']}')),
                             icon: const Icon(Icons.download_rounded),
                           ),
                           IconButton(
