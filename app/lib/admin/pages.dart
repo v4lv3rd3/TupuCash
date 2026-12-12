@@ -655,6 +655,7 @@ class _UpdateCardState extends State<UpdateCard> with SingleTickerProviderStateM
       if (x['checkedAt'] != null) s.checkedAt(s.when(x['checkedAt'] as int)),
       if (available && x['selfUpdate'] != true) x['docker'] == true ? s.updateDocker : s.updateManual,
       if (failed != null) s.updateFailed(failed),
+      if (status?['state'] == 'publishing') s.updatePublishing,
     ];
     final card = Panel(
       padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),

@@ -2,3 +2,16 @@
 # Vector de prueba público del RFC 6238 («12345678901234567890» en base32), no es un secreto.
 4c0d460b8f5c275ff134d6dd71519d8c8df4b997:server/test/two_factor_test.dart:generic-api-key:27
 d429bf584fd345ae72b215604ff8a47a3e3de632:server/test/two_factor_test.dart:generic-api-key:27
+# Vectores de prueba de AES-256-GCM (packages/core/test/fixtures/e2e-vectors.json): claves al azar solo para comparar con OpenSSL; no protegen nada.
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:4
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:11
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:18
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:25
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:32
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:39
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:46
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:53
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:60
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:67
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:74
+6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:81

@@ -52,7 +52,21 @@ void main() {
   }
 
   E2eStatus status({E2eLock lock = E2eLock.open, Set<String> enc = const {}, bool account = true}) =>
-      (available: true, lock: lock, encrypted: enc, hasRecovery: true, encryptNew: true, asked: true, hasAccount: account, tampered: const <String>{});
+      (
+        available: true,
+        lock: lock,
+        encrypted: enc,
+        hasRecovery: true,
+        encryptNew: true,
+        asked: true,
+        hasAccount: account,
+        tampered: const <String>{},
+        locked: const <String>{},
+        waiting: const <String, Set<String>>{},
+        keyChanged: const <String>{},
+        fingerprints: const {'u2': '1A2B 3C4D 5E6F 7081 92A3 B4C5 D6E7 F809'},
+        myFingerprint: 'ABCD EF01 2345 6789 ABCD EF01 2345 6789',
+      );
 
   Future<(String, String, String)> pump(WidgetTester tester, Size size, double text, E2eStatus st, Widget home) async {
     late Repository repo;
@@ -107,11 +121,15 @@ void main() {
       await tester.pump();
       expect(find.text('Cifrado de extremo a extremo'), findsOneWidget);
       expect(find.text('Cifrada'), findsOneWidget);
-      expect(find.textContaining('Compartida: cifrar las compartidas'), findsOneWidget);
+      expect(find.text('Compartida, sin cifrar'), findsOneWidget);
       final shared = tester.widget<SwitchListTile>(find.ancestor(of: find.text('Viaje'), matching: find.byType(SwitchListTile)));
-      expect(shared.onChanged, isNull, reason: 'una compartida no se puede cifrar aún');
+      expect(shared.onChanged, isNotNull, reason: 'su propietario ya puede cifrar una compartida');
+      await tester.scrollUntilVisible(find.text('luis'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('1A2B 3C4D'), findsOneWidget, reason: 'la huella de cada compañero');
       expect(tester.takeException(), isNull);
       await shot(tester, '$name-pagina');
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+      await tester.pump();
       // Cerrada en este dispositivo: el aviso con «Abrir con mi contraseña» y nada se puede tocar.
       ProviderScope.containerOf(tester.element(find.byType(E2ePage))).read(e2eStatusProvider.notifier)
           .set(status(lock: E2eLock.needsPassword, enc: {ids.$2}, account: false));

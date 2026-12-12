@@ -68,7 +68,7 @@ class Store {
   factory Store.open(String path) => Store(sqlite3.open(path));
   factory Store.memory() => Store(sqlite3.openInMemory());
 
-  static const schemaVersion = 7;
+  static const schemaVersion = 8;
 
   void _migrate() {
     final v = db.select('PRAGMA user_version').first.values.first as int;
@@ -169,6 +169,12 @@ class Store {
         CREATE TABLE jar_keys (jar_id TEXT PRIMARY KEY, data TEXT NOT NULL, set_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
       ''');
       db.execute('PRAGMA user_version = 7');
+    }
+    if (v < 8) {
+      // Huchas compartidas cifradas (fase 4): la clave pública de cada cuenta (X25519 y ML-KEM-768), para que los
+      // miembros de una hucha se pasen su clave. Pública: no protege nada por sí sola.
+      db.execute('CREATE TABLE user_pub (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+      db.execute('PRAGMA user_version = 8');
     }
     // «Época» de los datos: cambia al recuperar una copia, para que los dispositivos lo noten y vuelvan a subir lo suyo.
     db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', ?)", [newId()]);
@@ -415,6 +421,19 @@ class Store {
       'INSERT INTO user_keys (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
       [userId, data, _now()]);
 
+  void setUserPub(String userId, String data) => db.execute(
+      'INSERT INTO user_pub (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
+      [userId, data, _now()]);
+
+  /// Las claves públicas de quienes comparten alguna hucha con [userId] (y la suya).
+  Map<String, String> pubsNear(String userId) => {
+        for (final r in db.select('''
+          SELECT DISTINCT p.user_id, p.data FROM user_pub p
+          WHERE p.user_id = ? OR p.user_id IN (
+            SELECT m2.user_id FROM members m1 JOIN members m2 ON m2.jar_id = m1.jar_id WHERE m1.user_id = ?)''', [userId, userId]))
+          r['user_id'] as String: r['data'] as String,
+      };
+
   String? jarKey(String jarId) => db.select('SELECT data FROM jar_keys WHERE jar_id = ?', [jarId]).firstOrNull?['data'] as String?;
 
   /// Cifrada: con clave (no con la marca de «dejar de cifrar», que también se guarda aquí para los dispositivos).
@@ -617,6 +636,7 @@ class Store {
       db.execute('DELETE FROM client_logs WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM client_perf WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM user_keys WHERE user_id = ?', [userId]);
+      db.execute('DELETE FROM user_pub WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM admin_sessions WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM users WHERE id = ?', [userId]);
     });

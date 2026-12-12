@@ -296,6 +296,8 @@ class AdminS {
           'a few seconds: the apps reconnect on their own.');
   String updating(String v) => _('Actualizando a la $v…', 'Updating to $v…');
   String get updatingSub => _('El panel se recargará solo cuando termine.', 'The panel will reload when it finishes.');
+  String get updatePublishing => _('Esa versión aún se está publicando (faltan sus ficheros): se vuelve a mirar sola en unos segundos.',
+      'That version is still being published (its files are missing): it checks again by itself in a few seconds.');
   String updateFailed(String m) => _('No se ha podido actualizar: $m', "Couldn't update: $m");
   String get updateDocker => _('Con Docker: actualiza el código y ejecuta docker compose up -d --build.',
       'With Docker: update the code and run docker compose up -d --build.');

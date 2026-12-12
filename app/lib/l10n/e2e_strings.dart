@@ -21,7 +21,22 @@ extension E2eStrings on S {
           'never leaves here. Whoever runs the server (or has its backups) sees how many things there are and when they '
           'change, but not what they say: no names, amounts or notes.');
   String get e2eJars => _t('Huchas', 'Jars');
-  String get e2eShared => _t('Compartida: cifrar las compartidas llegará más adelante', 'Shared: encrypting shared jars comes later');
+  String e2eSharedOn(int withKey, int waiting) => waiting == 0
+      ? _t('Compartida y cifrada: todos tienen la clave', 'Shared and encrypted: everyone has the key')
+      : _t('Compartida y cifrada: $waiting aún sin la clave (la recibe al activar el cifrado)',
+          'Shared and encrypted: $waiting still without the key (they get it when they turn encryption on)');
+  String get e2eSharedOff => _t('Compartida, sin cifrar', 'Shared, not encrypted');
+  String get e2eWaitingOwner => _t('Cifrada: esperando a que su propietario te dé la clave (se hace solo)',
+      'Encrypted: waiting for its owner to give you the key (it happens by itself)');
+  String get e2eMyFingerprint => _t('Tu huella', 'Your fingerprint');
+  String get e2eMyFingerprintSub => _t(
+      'Compárala en persona con la que ven de ti los que comparten huchas contigo: si coincide, nadie (tampoco el servidor) se está haciendo pasar por ti.',
+      'Compare it in person with the one people who share jars with you see for you: if it matches, nobody (not even the server) is impersonating you.');
+  String get e2ePeople => _t('Con quién compartes', 'Who you share with');
+  String get e2eWaitingPerson => _t('Aún no ha activado el cifrado', 'Has not turned encryption on yet');
+  String get e2eKeyChanged => _t('¡Su clave ha cambiado! Comprueba su huella en persona antes de aceptarla',
+      'Their key has changed! Check their fingerprint in person before accepting it');
+  String get e2eAcceptKey => _t('Aceptar la nueva', 'Accept the new one');
   String get e2eNotOwner => _t('Solo la puede cifrar su propietario', 'Only its owner can encrypt it');
   String get e2eEncrypted => _t('Cifrada', 'Encrypted');
   String get e2eTampered => _t('El servidor dice que ya no está cifrada, pero no lo hizo ningún dispositivo tuyo: se sigue cifrando',

@@ -81,6 +81,7 @@ abstract final class E2e {
   static Uint8List aadField(String jarId, String table, String rowId, String column) => _aad('TupuCash/f1|$jarId|$table|$rowId|$column');
   static Uint8List aadAccountKey(String userId, String how) => _aad('TupuCash/uk1|$userId|$how');
   static Uint8List aadJarKey(String jarId, String userId) => _aad('TupuCash/jk1|$jarId|$userId');
+  static Uint8List aadSharedJarKey(String jarId, String userId) => _aad('TupuCash/jk2|$jarId|$userId');
 
   /// ¿Va cifrado este valor?
   static bool isSealed(Object? v) => v is String && v.startsWith(prefix);
@@ -120,9 +121,9 @@ abstract final class E2e {
   static Uint8List mac(Uint8List key, String message) =>
       (HMac(SHA256Digest(), 64)..init(KeyParameter(key))).process(Uint8List.fromList(utf8.encode(message)));
 
-  /// La marca de «esta hucha ya no se cifra» (firmada con la clave de la cuenta: el servidor no la puede fingir para que
-  /// los dispositivos vuelvan a subir los datos a la vista).
-  static String offMark(Uint8List account, String jarId, String userId) => base64.encode(mac(account, 'TupuCash/off1|$jarId|$userId'));
+  /// La marca de «esta hucha ya no se cifra», firmada con la clave de la propia hucha (la tienen todos sus miembros y el
+  /// servidor no): el servidor no la puede fingir para que los dispositivos vuelvan a subir los datos a la vista.
+  static String offMark(Uint8List jarKey, String jarId) => base64.encode(mac(jarKey, 'TupuCash/off2|$jarId'));
 
   /// Envuelve una clave de 32 bytes con otra (AES-256-GCM, atada a [aad]), en base64.
   static String wrap(Uint8List kek, Uint8List key, Uint8List aad) => base64.encode(seal(kek, key, aad));

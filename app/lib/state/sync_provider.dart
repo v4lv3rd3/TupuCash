@@ -97,12 +97,39 @@ Future<void> _saveSession(SyncSession s) => syncSessionStore.write(jsonEncode(s.
 SessionStore syncE2eStore = platformE2eStore();
 
 /// Cómo está el cifrado de extremo a extremo en este dispositivo (para la interfaz).
-typedef E2eStatus = ({bool available, E2eLock lock, Set<String> encrypted, bool hasRecovery, bool encryptNew, bool asked, bool hasAccount, Set<String> tampered});
+typedef E2eStatus = ({
+  bool available,
+  E2eLock lock,
+  Set<String> encrypted,
+  bool hasRecovery,
+  bool encryptNew,
+  bool asked,
+  bool hasAccount,
+  Set<String> tampered,
+  Set<String> locked,
+  Map<String, Set<String>> waiting,
+  Set<String> keyChanged,
+  Map<String, String> fingerprints,
+  String? myFingerprint,
+});
 
 class E2eStatusNotifier extends Notifier<E2eStatus> {
   @override
-  E2eStatus build() =>
-      (available: false, lock: E2eLock.none, encrypted: const {}, hasRecovery: false, encryptNew: true, asked: false, hasAccount: false, tampered: const {});
+  E2eStatus build() => (
+        available: false,
+        lock: E2eLock.none,
+        encrypted: const {},
+        hasRecovery: false,
+        encryptNew: true,
+        asked: false,
+        hasAccount: false,
+        tampered: const {},
+        locked: const {},
+        waiting: const {},
+        keyChanged: const {},
+        fingerprints: const {},
+        myFingerprint: null,
+      );
   void set(E2eStatus s) => state = s;
 }
 
@@ -134,6 +161,11 @@ class SyncController extends Notifier<SyncStatus> {
       asked: k.asked,
       hasAccount: k.account != null,
       tampered: {...k.tampered},
+      locked: {...k.locked},
+      waiting: {for (final e in k.waiting.entries) e.key: {...e.value}},
+      keyChanged: {...k.keyChanged},
+      fingerprints: k.fingerprints,
+      myFingerprint: k.myFingerprint,
     ));
     if (k.tampered.isNotEmpty) DebugLog.add('sync', 'ERROR huchas cifradas sin su clave en el servidor (se siguen cifrando): ${k.tampered.length}');
   }
@@ -201,6 +233,13 @@ class SyncController extends Notifier<SyncStatus> {
 
   /// Las huchas que ya están en el servidor (las que se ofrecen cifrar; las nuevas se cifran solas al subir).
   Future<Set<String>> syncedJarIds() => _sdb.syncedJarIds();
+
+  /// Aceptar la clave pública nueva de un compañero (tras comprobar su huella en persona).
+  Future<void> acceptE2eKey(String user) async {
+    await keyring.acceptKey(await _api(), user);
+    _publishE2e();
+    await syncNow();
+  }
 
   Future<void> setE2eFlags({bool? encryptNew, bool? asked}) async {
     await keyring.setFlags(await _api(), encryptNew: encryptNew, asked: asked);

@@ -117,6 +117,9 @@ class LatestRelease {
   final Map<String, String> assets; // nombre → URL de descarga
   const LatestRelease(this.version, this.notes, this.url, this.assets);
 
+  /// ¿Trae ya todos estos ficheros? (Recién publicada, puede que aún se estén subiendo.)
+  bool hasAll(List<String> names) => names.every(assets.containsKey);
+
   static Future<LatestRelease> fetch(Fetch fetch) async {
     final raw = await fetch(Uri.parse('https://api.github.com/repos/$updateRepo/releases/latest'), 2 * 1024 * 1024);
     final j = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
@@ -251,6 +254,11 @@ class SelfUpdater {
 
   /// Ejecuta el instalador del paquete descomprimido en [dir]; devuelve el código de salida.
   final Future<int> Function(String dir) install;
+
+  /// Una versión recién publicada puede no tener aún todos sus ficheros (se suben después): se espera [waitEvery] y se
+  /// vuelve a mirar, hasta [maxWaits] veces, en vez de dar error.
+  final Duration waitEvery;
+  final int maxWaits;
   SelfUpdater({
     Fetch? fetch,
     this.stateDir = updateStateDir,
@@ -259,6 +267,8 @@ class SelfUpdater {
     this.current = serverVersion,
     String? arch,
     Future<int> Function(String dir)? install,
+    this.waitEvery = const Duration(seconds: 30),
+    this.maxWaits = 10,
   })  : fetch = fetch ?? httpFetch,
         arch = arch ?? (Platform.version.contains('arm64') ? 'arm64' : 'x64'),
         install = install ?? _runInstall;
@@ -286,12 +296,19 @@ class SelfUpdater {
   Future<String?> run() async {
     _status('checking');
     try {
-      final rel = await LatestRelease.fetch(fetch);
+      var rel = await LatestRelease.fetch(fetch);
       if (compareVersions(rel.version, current) <= 0) {
         _status('up_to_date', to: rel.version);
         return null;
       }
-      final name = 'tupucash-server-${rel.version}-linux-$arch.tar.gz';
+      var name = 'tupucash-server-${rel.version}-linux-$arch.tar.gz';
+      // Aún se está publicando (faltan ficheros): se espera y se vuelve a mirar.
+      for (var i = 0; i < maxWaits && !rel.hasAll([name, 'SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'SHA256SUMS.txt.mldsa65.sig']); i++) {
+        _status('publishing', to: rel.version);
+        await Future<void>.delayed(waitEvery);
+        rel = await LatestRelease.fetch(fetch);
+        name = 'tupucash-server-${rel.version}-linux-$arch.tar.gz';
+      }
       // Solo de las descargas de las versiones del proyecto en GitHub (nada de direcciones que vengan en la respuesta).
       String url(String n) {
         final u = rel.assets[n] ?? (throw StateError('La versión ${rel.version} no trae $n'));

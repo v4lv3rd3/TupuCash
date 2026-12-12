@@ -107,34 +107,48 @@ void main() {
     expect((await ana.push([ch(Scope.jar('J'), 'transactions', 'T3', {'amount': 1}, Hlc(3, 0, 'a'))]))['accepted'], 1);
   });
 
-  test('una hucha cifrada no se comparte todavía, ni se cifra una compartida; el panel no ve su nombre', () async {
+  test('fase 4: una compartida se puede cifrar y a una cifrada se invita; claves públicas solo entre compañeros; el panel no ve el nombre', () async {
     final ana = await setupAna();
     await ana.call('POST', '/api/admin/users', {'username': 'luis', 'password': 'contraseña2'});
+    await ana.call('POST', '/api/admin/users', {'username': 'marta', 'password': 'contraseña3'});
+    final luis = await anon.login('luis', 'contraseña2');
+    final marta = await anon.login('marta', 'contraseña3');
     await ana.push([ch(Scope.jar('J'), 'jars', 'J', {'name': 'Casa'}, t), ch(Scope.jar('S'), 'jars', 'S', {'name': 'Viaje'}, t)]);
     var (s, b) = await ana.call('POST', '/api/jars/S/members', {'username': 'luis', 'role': 'editor'});
     expect(s, 201);
-    (s, b) = await ana.call('PUT', '/api/jars/S/key', {'data': {'v': 1}});
-    expect((s, b['error']), (409, 'shared'));
-    final inv = (await ana.call('POST', '/api/invites', {'kind': 'jar', 'jarId': 'J', 'role': 'viewer'})).$2['code'] as String;
-    (s, b) = await ana.call('PUT', '/api/jars/J/key', {'data': {'v': 1}});
+    (s, b) = await ana.call('PUT', '/api/jars/S/key', {'data': {'v': 2}});
+    expect(s, 200, reason: 'una compartida ya se puede cifrar');
+    (s, b) = await luis.call('PUT', '/api/jars/S/key', {'data': {'v': 2}});
+    expect(s, 403, reason: 'solo el propietario');
+    // Claves públicas.
+    (s, b) = await ana.call('PUT', '/api/me/pubkey', {'data': {'x': 'AAA', 'k': 'BBB'}});
     expect(s, 200);
+    await luis.call('PUT', '/api/me/pubkey', {'data': {'x': 'LLL', 'k': 'MMM'}});
+    await marta.call('PUT', '/api/me/pubkey', {'data': {'x': 'TTT', 'k': 'UUU'}});
+    (s, b) = await ana.call('PUT', '/api/me/pubkey', {'data': {'x': 'a' * 5000, 'k': 'b'}});
+    expect(s, 413);
+    (s, b) = await ana.call('GET', '/api/me/keys');
+    final anaId = await ana.myId(), luisId = await luis.myId(), martaId = await marta.myId();
+    expect((b['pubs'] as Map).keys.toSet(), {anaId, luisId}, reason: 'la suya y la de quien comparte una hucha con ella; no la de marta');
+    expect((b['pubs'] as Map).containsKey(martaId), isFalse);
+    expect((b['members'] as Map)['S'], unorderedEquals([anaId, luisId]));
+    // A una cifrada se invita y se añade.
+    (s, b) = await ana.call('PUT', '/api/jars/J/key', {'data': {'v': 2}});
+    final inv = (await ana.call('POST', '/api/invites', {'kind': 'jar', 'jarId': 'J', 'role': 'viewer'}));
+    expect(inv.$1, 201);
+    (s, b) = await marta.call('POST', '/api/invites/redeem', {'code': inv.$2['code']});
+    expect(s, 200);
+    (s, b) = await marta.call('GET', '/api/me/keys');
+    expect((b['jars'] as Map).keys, contains('J'), reason: 've la clave (envuelta) de la hucha a la que ha entrado');
+    expect((b['pubs'] as Map).keys, contains(anaId));
     await ana.push([
       SyncChange(scope: Scope.jar('J'), table: 'jars', id: 'J', row: SyncRow(E2e.encryptRow(k, 'J', 'jars', 'J', {'id': 'J', 'name': 'Casa'}), {'id': Hlc(5, 0, 'a').toString(), 'name': Hlc(5, 0, 'a').toString()})),
     ]);
-    (s, b) = await ana.call('POST', '/api/jars/J/members', {'username': 'luis', 'role': 'editor'});
-    expect((s, b['error']), (409, 'encrypted'));
-    (s, b) = await ana.call('POST', '/api/invites', {'kind': 'jar', 'jarId': 'J', 'role': 'viewer'});
-    expect((s, b['error']), (409, 'encrypted'));
-    final luis = await anon.login('luis', 'contraseña2');
-    (s, b) = await luis.call('POST', '/api/invites/redeem', {'code': inv});
-    expect((s, b['error']), (409, 'encrypted'), reason: 'la invitación de antes de cifrarla tampoco vale');
     final p = P(admin.handler);
     await p.call('POST', '/admin/api/login', {'username': 'ana', 'password': 'contraseña1'});
     (s, b) = await p.call('GET', '/admin/api/jars');
     final j = (b['jars'] as List).cast<Map>().firstWhere((x) => x['id'] == 'J');
     expect((j['name'], j['encrypted']), ('', true));
-    (s, b) = await p.call('POST', '/admin/api/jars/J/members', {'username': 'luis', 'role': 'editor'});
-    expect(s, 409);
     (s, b) = await p.call('GET', '/admin/api/users');
     expect((b['users'] as List).cast<Map>().firstWhere((u) => u['username'] == 'ana')['encryption'], isTrue);
   });

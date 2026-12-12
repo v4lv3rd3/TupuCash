@@ -82,6 +82,13 @@ class _E2ePageState extends ConsumerState<E2ePage> {
     final jars = ref.watch(jarsProvider).value ?? const <Jar>[];
     final access = ref.watch(jarAccessProvider);
     final locked = st.lock == E2eLock.needsPassword || st.lock == E2eLock.needsRecovery;
+    // Los compañeros de las huchas compartidas (sin repetir y sin mí).
+    final me = ref.watch(syncProvider.select((x) => x.session?.userId));
+    final people = <String, JarMember>{
+      for (final a in access.values)
+        for (final m in a.members)
+          if (m.userId != me) m.userId: m,
+    }.values.toList();
     return Scaffold(
       appBar: AppBar(title: Text(s.e2eTitle, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
@@ -113,17 +120,20 @@ class _E2ePageState extends ConsumerState<E2ePage> {
                 final on = st.encrypted.contains(j.id);
                 final shared = a?.shared ?? false;
                 final owner = a == null || a.isOwner;
+                final waitingHere = st.waiting[j.id]?.length ?? 0;
                 final why = st.tampered.contains(j.id)
                     ? s.e2eTampered
-                    : shared
-                        ? s.e2eShared
-                        : (!owner ? s.e2eNotOwner : (on ? s.e2eEncrypted : s.e2eNotEncrypted));
+                    : st.locked.contains(j.id) && st.hasAccount
+                        ? s.e2eWaitingOwner
+                        : shared
+                            ? (on ? s.e2eSharedOn(a!.members.length - 1 - waitingHere, waitingHere) : (owner ? s.e2eSharedOff : s.e2eNotOwner))
+                            : (!owner ? s.e2eNotOwner : (on ? s.e2eEncrypted : s.e2eNotEncrypted));
                 return SwitchListTile(
                   secondary: Icon(on ? Icons.lock_rounded : Icons.lock_open_rounded, color: on ? context.accent.color : T.textDim),
                   title: Text(j.name, style: T.tx(15, FontWeight.w600, T.text)),
                   subtitle: Text(why, style: T.tx(12, FontWeight.w500, T.textDim)),
                   value: on,
-                  onChanged: busy || locked || shared || !owner
+                  onChanged: busy || locked || !owner
                       ? null
                       : (v) => _run(() async {
                             if (v) {
@@ -168,6 +178,43 @@ class _E2ePageState extends ConsumerState<E2ePage> {
               ),
           ]),
         ),
+        if (st.myFingerprint != null) ...[
+          SectionLabel(s.e2eMyFingerprint),
+          Panel(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SelectableText(st.myFingerprint!, style: T.tx(16, FontWeight.w700, T.text).copyWith(fontFamily: 'monospace', height: 1.4)),
+              const SizedBox(height: 6),
+              Text(s.e2eMyFingerprintSub, style: T.tx(12, FontWeight.w500, T.textDim)),
+            ]),
+          ),
+        ],
+        if (people.isNotEmpty) ...[
+          SectionLabel(s.e2ePeople),
+          Panel(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(children: [
+              for (final p in people)
+                ListTile(
+                  leading: Icon(st.keyChanged.contains(p.userId) ? Icons.warning_rounded : Icons.person_rounded,
+                      color: st.keyChanged.contains(p.userId) ? T.expense : T.textDim),
+                  title: Text(p.name, style: T.tx(15, FontWeight.w600, T.text)),
+                  subtitle: Text(
+                    st.keyChanged.contains(p.userId)
+                        ? s.e2eKeyChanged
+                        : (st.fingerprints[p.userId] ?? s.e2eWaitingPerson),
+                    style: T.tx(12, FontWeight.w500, st.keyChanged.contains(p.userId) ? T.expense : T.textDim)
+                        .copyWith(fontFamily: st.fingerprints.containsKey(p.userId) && !st.keyChanged.contains(p.userId) ? 'monospace' : null),
+                  ),
+                  trailing: st.keyChanged.contains(p.userId)
+                      ? TextButton(
+                          onPressed: busy ? null : () => _run(() => ref.read(syncProvider.notifier).acceptE2eKey(p.userId)),
+                          child: Text(s.e2eAcceptKey))
+                      : null,
+                ),
+            ]),
+          ),
+        ],
         const SizedBox(height: 14),
         Text(s.e2eBackupsNote, style: T.tx(12, FontWeight.w500, T.textDim)),
       ]),
@@ -320,7 +367,7 @@ Future<bool> maybeOfferE2e(BuildContext context, WidgetRef ref) async {
   final synced = await ref.read(syncProvider.notifier).syncedJarIds();
   final jars = [
     for (final j in await repo.watchJars().first)
-      if (synced.contains(j.id) && j.id != practice && !st.encrypted.contains(j.id) && !(access[j.id]?.shared ?? false) && (access[j.id]?.isOwner ?? true)) j.id,
+      if (synced.contains(j.id) && j.id != practice && !st.encrypted.contains(j.id) && (access[j.id]?.isOwner ?? true)) j.id,
   ];
   if (jars.isEmpty || !context.mounted) return false;
   final s = context.s;

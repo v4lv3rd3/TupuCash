@@ -2,6 +2,8 @@
 library;
 
 export 'src/e2e.dart';
+export 'src/e2e_share.dart';
+export 'src/ml_kem.dart';
 export 'src/hlc.dart';
 export 'src/inflation.dart';
 export 'src/merge.dart';

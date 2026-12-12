@@ -81,7 +81,7 @@ void main() {
   test('instala la versión nueva, firmada y con el SHA-256 correcto', () async {
     final g = github('9.9.9');
     final installed = <String>[];
-    final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64',
+    final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64', waitEvery: Duration.zero,
         install: (d) async {
       installed.add(File('$d/install.sh').readAsStringSync().trim());
       return 0;
@@ -112,7 +112,7 @@ void main() {
           noPq: args.noPq,
           tar: args.tamper ? Uint8List.fromList([1, 2, 3]) : null);
       var called = false;
-      final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64',
+      final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64', waitEvery: Duration.zero,
           install: (_) async {
         called = true;
         return 0;
@@ -125,7 +125,7 @@ void main() {
 
   test('solo descarga de las versiones del proyecto en GitHub', () async {
     final g = github('9.9.9', hostile: 'SHA256SUMS.txt');
-    final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64',
+    final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64', waitEvery: Duration.zero,
         install: (_) async => 0);
     await expectLater(u.run(), throwsA(isA<StateError>()));
     expect(g.asked.where((a) => a.contains('192.168')), isEmpty, reason: 'ni se llega a pedir');
@@ -135,7 +135,7 @@ void main() {
     for (final v in ['0.9.7', '0.9.6']) {
       final g = github(v);
       var called = false;
-      final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64',
+      final u = SelfUpdater(fetch: g.fetch, stateDir: '${dir.path}/state', publicKeyPem: pub, mlDsaPublicKeyPem: pqPub, current: '0.9.7', arch: 'x64', waitEvery: Duration.zero,
           install: (_) async {
         called = true;
         return 0;
@@ -182,5 +182,41 @@ void main() {
     (s, b) = await call('POST', 'update/apply');
     expect(s, 409);
     expect(File('${dir.path}/$updateRequestName').existsSync(), isFalse);
+  });
+
+  test('recién publicada, aún sin todos sus ficheros: espera y vuelve a mirar (no da error)', () async {
+    final g = github('9.9.9');
+    var calls = 0;
+    final states = <String>[];
+    Future<Uint8List> fetch(Uri u, int max) async {
+      if (u.host == 'api.github.com' && calls++ < 2) {
+        // Las dos primeras veces, la versión aún no trae sus ficheros.
+        return Uint8List.fromList(utf8.encode(jsonEncode({'tag_name': 'v9.9.9', 'body': '', 'html_url': '', 'assets': []})));
+      }
+      return g.fetch(u, max);
+    }
+
+    final u = SelfUpdater(
+        fetch: fetch,
+        stateDir: '${dir.path}/state',
+        publicKeyPem: pub,
+        mlDsaPublicKeyPem: pqPub,
+        current: '0.9.7',
+        arch: 'x64',
+        waitEvery: const Duration(milliseconds: 5),
+        install: (_) async {
+          states.add(jsonDecode(File('${dir.path}/state/status.json').readAsStringSync())['state'] as String);
+          return 0;
+        });
+    expect(await u.run(), '9.9.9');
+    expect(calls, greaterThanOrEqualTo(3));
+  });
+
+  test('si tras esperar sigue sin sus ficheros, entonces sí lo dice', () async {
+    Future<Uint8List> fetch(Uri u, int max) async =>
+        Uint8List.fromList(utf8.encode(jsonEncode({'tag_name': 'v9.9.9', 'body': '', 'html_url': '', 'assets': []})));
+    final u = SelfUpdater(
+        fetch: fetch, stateDir: '${dir.path}/state', current: '0.9.7', arch: 'x64', waitEvery: Duration.zero, maxWaits: 2, install: (_) async => 0);
+    await expectLater(u.run(), throwsA(isA<StateError>().having((e) => e.message, 'message', contains('no trae'))));
   });
 }

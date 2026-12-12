@@ -610,7 +610,6 @@ class AdminApi {
 
   Future<Response> _addMember(Request q, _Admin a, String jar) async {
     _jarExists(jar);
-    if (store.isEncrypted(jar)) throw const ApiError(409, 'encrypted', 'Esta hucha está cifrada: compartirla llegará más adelante');
     final b = await _body(q);
     final role = _role(b);
     final u = store.userByName(_str(b, 'username', max: 64)) ?? (throw const ApiError(404, 'no_such_user'));

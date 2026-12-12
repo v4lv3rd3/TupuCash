@@ -150,6 +150,7 @@ class SyncApi {
   // Cifrado de extremo a extremo: claves envueltas (el servidor las guarda, no las abre).
   Future<Map<String, dynamic>> keys() => call('GET', '/api/me/keys');
   Future<void> putUserKeys(Map<String, Object?> data) => call('PUT', '/api/me/keys', {'data': data});
+  Future<void> putUserPub(Map<String, Object?> data) => call('PUT', '/api/me/pubkey', {'data': data});
   Future<void> putJarKey(String jarId, Map<String, Object?> data) => call('PUT', '/api/jars/${Uri.encodeComponent(jarId)}/key', {'data': data});
   Future<void> deleteJarKey(String jarId) => call('DELETE', '/api/jars/${Uri.encodeComponent(jarId)}/key');
 

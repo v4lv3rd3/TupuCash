@@ -135,6 +135,7 @@ class Api {
       ..get('/api/me', _authed(_me))
       ..get('/api/me/keys', _authed(_keys))
       ..put('/api/me/keys', _authed(_putUserKeys))
+      ..put('/api/me/pubkey', _authed(_putUserPub))
       ..put('/api/jars/<jar>/key', (Request q, String jar) => _authed((q, s) => _putJarKey(q, s, jar))(q))
       ..delete('/api/jars/<jar>/key', (Request q, String jar) => _authed((q, s) => _deleteJarKey(q, s, jar))(q))
       ..post('/api/me/password', _authed(_password))
@@ -376,8 +377,7 @@ class Api {
       store.addUser(id, u, cred.hash, displayName: _str(b, 'displayName', max: 80, required: false), kdf: (salt: cred.salt, kdf: cred.kdf));
       if (invite != null) {
         store.useInvite(invite.code, id);
-        // (A una hucha cifrada no se entra con invitación hasta la fase 4: el alta sí se hace.)
-        if (invite.jarId != null && store.roleIn(invite.jarId!, invite.createdBy).role != null && !store.isEncrypted(invite.jarId!)) {
+        if (invite.jarId != null && store.roleIn(invite.jarId!, invite.createdBy).role != null) {
           store.addMember(invite.jarId!, id, invite.role ?? 'editor');
         }
       }
@@ -506,9 +506,13 @@ class Api {
   /// La clave de la cuenta (envuelta con la contraseña y con la de recuperación) y las de sus huchas cifradas.
   Future<Response> _keys(Request q, _Session s) async {
     final uk = store.userKeys(s.user.id);
+    final jars = store.jarKeysOf(s.user.id);
     return _json({
       'user': uk == null ? null : jsonDecode(uk),
-      'jars': {for (final e in store.jarKeysOf(s.user.id).entries) e.key: jsonDecode(e.value)},
+      'jars': {for (final e in jars.entries) e.key: jsonDecode(e.value)},
+      // Quién está en cada una de sus huchas y las claves públicas de todos (para pasarse la clave de las compartidas).
+      'members': {for (final j in store.jarsOf(s.user.id)) j.jarId: [for (final m in store.membersOf(j.jarId)) m.userId]},
+      'pubs': {for (final e in store.pubsNear(s.user.id).entries) e.key: jsonDecode(e.value)},
     });
   }
 
@@ -526,7 +530,19 @@ class Api {
     return _json({'ok': true});
   }
 
-  /// Cifrar una hucha (o cambiar su clave): solo su propietario y solo si es personal (las compartidas, en la fase 4).
+  /// La clave pública de la cuenta (X25519 y ML-KEM-768, en base64): con ella los demás miembros le pasan la clave de
+  /// una hucha compartida cifrada.
+  Future<Response> _putUserPub(Request q, _Session s) async {
+    final b = await _body(q);
+    final d = b['data'];
+    if (d is! Map || d['x'] is! String || d['k'] is! String) throw const ApiError(400, 'bad_request', 'Falta la clave pública');
+    final j = jsonEncode({'x': d['x'], 'k': d['k']});
+    if (j.length > 4096) throw const ApiError(413, 'too_large');
+    store.setUserPub(s.user.id, j);
+    return _json({'ok': true});
+  }
+
+  /// Cifrar una hucha (o cambiar su clave, o dar la clave a un miembro nuevo): solo su propietario.
   /// Una hucha que aún no se ha subido pasa a ser suya (como al subir su primera fila).
   Future<Response> _putJarKey(Request q, _Session s, String jar) async {
     final b = await _body(q);
@@ -539,7 +555,6 @@ class Api {
     } else if (r.role != 'owner') {
       throw const ApiError(403, 'forbidden');
     }
-    if (store.membersOf(jar).length > 1) throw const ApiError(409, 'shared', 'Las huchas compartidas aún no se pueden cifrar');
     store.setJarKey(jar, data, s.user.id);
     _note(q).parts.add('hucha cifrada');
     return _json({'ok': true});
@@ -553,13 +568,6 @@ class Api {
     return _json({'ok': true});
   }
 
-  /// Compartir una hucha cifrada llega en la fase 4: de momento, no.
-  void _notEncrypted(String? jar) {
-    if (jar != null && store.isEncrypted(jar)) {
-      throw const ApiError(409, 'encrypted', 'Esta hucha está cifrada: compartirla llegará más adelante');
-    }
-  }
-
   Future<Response> _members(Request q, _Session s, String jar) async {
     _roleOf(jar, s.user.id);
     return _json({'members': [for (final m in store.membersOf(jar)) _memberJson(m)]});
@@ -568,7 +576,6 @@ class Api {
   /// El propietario añade a alguien por su nombre de usuario, como editor o lector.
   Future<Response> _addMember(Request q, _Session s, String jar) async {
     _ownerOnly(jar, s);
-    _notEncrypted(jar);
     final b = await _body(q);
     final role = _role(b);
     final u = store.userByName(_str(b, 'username', max: 64));
@@ -638,7 +645,6 @@ class Api {
     } else {
       throw const ApiError(400, 'bad_request', 'Tipo de invitación desconocido');
     }
-    _notEncrypted(jar.isEmpty ? null : jar);
     if (store.activeInvites(s.user.id) >= maxActiveInvites) {
       throw const ApiError(429, 'quota', 'Demasiadas invitaciones sin usar: anula alguna antes de crear otra');
     }
@@ -660,7 +666,6 @@ class Api {
     final jar = invite.jarId!;
     // La hucha tiene que seguir existiendo y quien invitó seguir siendo su propietario.
     if (store.roleIn(jar, invite.createdBy).role != 'owner') throw const ApiError(410, 'bad_invite');
-    _notEncrypted(jar);
     store.transaction(() {
       if (store.roleIn(jar, s.user.id).role == null) store.addMember(jar, s.user.id, invite.role ?? 'editor');
       store.useInvite(invite.code, s.user.id);

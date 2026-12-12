@@ -15,11 +15,11 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.23) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.23) · [cómo montarlo](server/README.md) |
-| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.23) |
-| **Panel de administración** web del servidor | ✅ Disponible (0.9.23) |
-| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.23) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
+| **App Android** | ✅ Disponible (0.9.24) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.24) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.24) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.24) |
+| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.24) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
 tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Sincronizar*.
@@ -179,10 +179,10 @@ tener lo crítico migrado en 2030. TupuCash la hace por fases; esta tabla dice, 
 | Firma de las versiones | Doble: ECDSA P-256 + ML-DSA-65 | **Sí**: para colar una versión hay que romper las dos | Hecho (0.9.22) |
 | Instalar la APK como actualización | Firma de Android de la APK | No (depende de Android) | Cuando Android lo admita |
 | Datos de las huchas personales en el servidor | **Cifrado de extremo a extremo** (0.9.23): AES-256-GCM campo a campo, claves de Argon2id y HKDF-SHA256 | **Sí** (solo criptografía simétrica: AES-256 y Argon2id resisten) | Hecho (ver abajo) |
-| Datos de las huchas compartidas en el servidor | Sin cifrar (quien administra el servidor puede leerlos) | — | Fase 4: la clave de la hucha envuelta para cada miembro con X25519 + ML-KEM-768 |
+| Datos de las huchas compartidas en el servidor | **Cifrado de extremo a extremo** (0.9.24): la clave de la hucha, envuelta para cada miembro con X25519 + ML-KEM-768 | **Sí**: el intercambio híbrido resiste (hay que romper X25519 y ML-KEM) | Hecho (ver abajo) |
 
 Fases: 1) verificación en dos pasos y esta tabla (0.9.19); 2) firma doble de las versiones y TLS postcuántico (0.9.22);
-3) cifrado de extremo a extremo de las huchas personales (0.9.23); 4) de las huchas compartidas.
+3) cifrado de extremo a extremo de las huchas personales (0.9.23); 4) de las huchas compartidas (0.9.24).
 
 Cómo quedó la fase 2:
 
@@ -199,7 +199,7 @@ solo guarda datos cifrados: ve cuántas filas hay, de qué tabla y cuándo cambi
 
 ### Cifrado de extremo a extremo
 
-Con servidor, cada hucha personal se cifra **en tu dispositivo** antes de subir (Ajustes → Seguridad → Cifrado de
+Con servidor, cada hucha (personal o compartida) se cifra **en tu dispositivo** antes de subir (Ajustes → Seguridad → Cifrado de
 extremo a extremo; la app lo ofrece una vez y las huchas nuevas se cifran solas). Quien administra el servidor, o quien
 tenga su base de datos o sus copias, ve cuántas filas hay, de qué tipo y cuándo cambian, pero no qué dicen: ni
 nombres, ni importes, ni notas.
@@ -220,8 +220,20 @@ nombres, ni importes, ni notas.
   más (para pasarla a la clave). Un servidor malintencionado no puede leer las huchas cifradas, pero sí podría borrar
   filas o meter alguna sin cifrar. Las copias que el servidor hizo antes de cifrar siguen sin cifrar hasta que caducan.
   Las apps anteriores a la 0.9.23 tienen que actualizarse para sincronizar si hay huchas cifradas (no pierden nada).
-- Las piezas (Argon2id, HKDF, AES-256-GCM) son de pointycastle y se comprueban contra las implementaciones de
-  referencia (OpenSSL y el código de los autores de Argon2) en las pruebas.
+- **Huchas compartidas** (0.9.24): cada cuenta tiene un par X25519 y otro ML-KEM-768 (sacados de la clave de la
+  cuenta) y publica su parte pública. El propietario envuelve la clave de la hucha para cada miembro con un intercambio
+  híbrido (X25519 efímero + ML-KEM-768, y X25519 entre las claves fijas de los dos, para que el servidor no pueda
+  colar una clave suya). Quien entra sin haber activado el cifrado ve la hucha cerrada hasta que lo activa; entonces la
+  app del propietario le pasa la clave sola. Al quitar a alguien, la hucha pasa a una clave nueva y se vuelve a subir
+  entera: lo nuevo ya no lo puede leer (lo que tenía en su móvil sí lo conserva).
+- **Huellas:** cada app fija la clave pública de sus compañeros la primera vez que la ve; si cambia, avisa y no la usa
+  hasta que la aceptes. En Ajustes → Seguridad → Cifrado está tu huella y la de cada compañero, para compararlas en
+  persona: es lo que garantiza que el servidor no se hace pasar por nadie.
+- Las piezas (Argon2id, HKDF, AES-256-GCM) son de pointycastle y X25519 de la librería `cryptography`; se comprueban
+  contra las implementaciones de referencia (OpenSSL, el código de los autores de Argon2 y el RFC 7748). ML-KEM-768
+  (como la comprobación de ML-DSA de las versiones) no tiene librería de Dart con buena reputación: está escrita
+  siguiendo la norma FIPS 203 y pasa los vectores oficiales de NIST; al ir en híbrido con X25519, aunque tuviera un
+  fallo, la clave seguiría protegida por X25519.
 
 ## Compilar
 
