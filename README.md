@@ -15,11 +15,11 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.24) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.24) · [cómo montarlo](server/README.md) |
-| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.24) |
-| **Panel de administración** web del servidor | ✅ Disponible (0.9.24) |
-| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.24) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
+| **App Android** | ✅ Disponible (0.9.25) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.25) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.25) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.25) |
+| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.25) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
 tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Sincronizar*.
@@ -232,8 +232,11 @@ nombres, ni importes, ni notas.
 - Las piezas (Argon2id, HKDF, AES-256-GCM) son de pointycastle y X25519 de la librería `cryptography`; se comprueban
   contra las implementaciones de referencia (OpenSSL, el código de los autores de Argon2 y el RFC 7748). ML-KEM-768
   (como la comprobación de ML-DSA de las versiones) no tiene librería de Dart con buena reputación: está escrita
-  siguiendo la norma FIPS 203 y pasa los vectores oficiales de NIST; al ir en híbrido con X25519, aunque tuviera un
-  fallo, la clave seguiría protegida por X25519.
+  siguiendo la norma FIPS 203 y se comprueba con los vectores oficiales de NIST (también el rechazo implícito), contra
+  OpenSSL 3.5 en los dos sentidos y con 10 000 casos al azar (procedimiento de C2SP) que dan exactamente lo mismo que
+  OpenSSL. No divide con datos secretos (el fallo «KyberSlash»), pero Dart no permite garantizar tiempo constante; al ir
+  en híbrido con X25519, aunque tuviera un fallo, la clave seguiría protegida por X25519. Las librerías de Dart que han
+  aparecido son muy recientes, de una sola persona y sin auditar: se revisará cuando haya una con buena reputación.
 
 ## Compilar
 

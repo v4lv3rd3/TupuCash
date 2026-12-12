@@ -1,0 +1,4 @@
+# Pruebas lentas (minutos): no van en `dart test`; se pasan con `dart test -t lento --run-skipped`.
+tags:
+  lento:
+    skip: 'Lenta: dart test -t lento --run-skipped'

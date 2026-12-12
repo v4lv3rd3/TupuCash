@@ -6,10 +6,11 @@ import 'package:pointycastle/digests/shake.dart';
 /// **ML-KEM-768** (FIPS 203, el encapsulado de clave postcuántico de NIST), para envolver la clave de una hucha
 /// compartida para cada miembro (fase 4), siempre junto con X25519 (híbrido: para leerla habría que romper los dos).
 ///
-/// Sigue la norma paso a paso, sin optimizaciones. No hay librería de Dart con buena reputación; esta se prueba con los
-/// vectores oficiales de NIST (generación de claves, encapsular, desencapsular con su rechazo implícito y comprobación
-/// de claves). Como va en híbrido con X25519 (de la librería `cryptography`), aunque tuviera un fallo la clave seguiría
-/// protegida por X25519.
+/// Sigue la norma paso a paso, sin optimizaciones y sin divisiones sobre datos secretos (ver «Aritmética módulo q»). No
+/// hay librería de Dart con buena reputación; esta se prueba con los vectores oficiales de NIST (generación de claves,
+/// encapsular, desencapsular con su rechazo implícito y comprobación de claves), contra OpenSSL 3.5 en los dos sentidos
+/// y con 10 000 casos al azar acumulados (procedimiento de C2SP) que dan lo mismo que OpenSSL. Como va en híbrido con
+/// X25519 (de la librería `cryptography`), aunque tuviera un fallo la clave seguiría protegida por X25519.
 abstract final class MlKem768 {
   static const n = 256, q = 3329, k = 3, eta1 = 2, eta2 = 2, du = 10, dv = 4;
   static const ekBytes = 384 * k + 32, dkBytes = 768 * k + 96, ctBytes = 32 * (du * k + dv), sharedBytes = 32;
@@ -67,10 +68,36 @@ abstract final class MlKem768 {
   static final List<int> _zetas = [for (var i = 0; i < 128; i++) _pow(17, _brv7(i))];
   static final List<int> _gammas = [for (var i = 0; i < 128; i++) _pow(17, 2 * _brv7(i) + 1)];
 
-  static int _mod(int x) {
-    final r = x % q;
-    return r < 0 ? r + q : r;
+  // ───────────── Aritmética módulo q sin dividir ─────────────
+  //
+  // Con datos secretos no se divide: la división tarda distinto según los números en muchos procesadores, y por ahí se
+  // puede sacar la clave midiendo tiempos (el fallo «KyberSlash» de 2024). En su lugar, reducción de Barrett y restas
+  // sin ramas. Dart no puede garantizar tiempo constante (el compilador manda), así que esto es «lo mejor posible»; la
+  // protección de verdad es el híbrido con X25519.
+
+  /// En la web los enteros son números de JavaScript: los desplazamientos solo valen para 32 bits, así que allí se divide
+  /// entre una potencia de dos (exacto y sin depender del valor). Se decide al compilar.
+  static const _web = identical(0, 0.0);
+  static const _barrett = 20642678; // ⌊2^36 / q⌋
+  static const _two36 = 68719476736;
+
+  static int _shr36(int x) => _web ? x ~/ _two36 : x >> 36;
+
+  /// x − q si x ≥ q, sin ramas (para 0 ≤ x < 2q).
+  static int _csub(int x) {
+    final y = x - q;
+    return y + ((y >> 31) & q);
   }
+
+  /// x mod q para 0 ≤ x < 2^26 (Barrett: el cociente aproximado se queda corto como mucho en 1).
+  static int _red(int x) => _csub(x - _shr36(x * _barrett) * q);
+
+  /// a − b mod q para a, b en [0, q).
+  static int _sub(int a, int b) => _csub(a - b + q);
+
+  /// Solo para las pruebas: la reducción y Compress_d, para compararlas con la división de verdad en todos los valores.
+  static int debugRed(int x) => _red(x);
+  static int debugCompress(int x, int d) => _compress(x, d);
 
   /// ByteEncode_d (algoritmo 5): 256 enteros de [d] bits, del bit menos significativo al más.
   static Uint8List _encode(List<int> f, int d) {
@@ -98,14 +125,21 @@ abstract final class MlKem768 {
         acc |= b[pos++] << bits;
         bits += 8;
       }
-      out[i] = d == 12 ? (acc & mask) % q : acc & mask;
+      out[i] = d == 12 ? _csub(acc & mask) : acc & mask;
       acc >>= d;
       bits -= d;
     }
     return out;
   }
 
-  static int _compress(int x, int d) => (((x << d) + (q >> 1)) ~/ q) & ((1 << d) - 1);
+  /// Compress_d (⌊(2^d·x + q/2) / q⌉ mod 2^d) sin dividir: cociente de Barrett y corrección de 1 sin ramas.
+  static int _compress(int x, int d) {
+    final num = (x << d) + (q >> 1);
+    var t = _shr36(num * _barrett);
+    t -= (q - 1 - (num - t * q)) >> 31; // si el resto aún es ≥ q, el cociente sube 1
+    return t & ((1 << d) - 1);
+  }
+
   static int _decompress(int y, int d) => (y * q + (1 << (d - 1))) >> d;
 
   /// SampleNTT (algoritmo 7): un polinomio ya en el dominio NTT, de XOF(ρ ‖ j ‖ i) con rechazo.
@@ -135,7 +169,7 @@ abstract final class MlKem768 {
             x += bit(2 * i * eta + j);
             y += bit(2 * i * eta + eta + j);
           }
-          return _mod(x - y);
+          return _csub(x - y + q);
         }(),
     ];
   }
@@ -148,9 +182,9 @@ abstract final class MlKem768 {
       for (var start = 0; start < n; start += 2 * len) {
         final z = _zetas[kk++];
         for (var j = start; j < start + len; j++) {
-          final t = z * f[j + len] % q;
-          f[j + len] = _mod(f[j] - t);
-          f[j] = (f[j] + t) % q;
+          final t = _red(z * f[j + len]);
+          f[j + len] = _sub(f[j], t);
+          f[j] = _csub(f[j] + t);
         }
       }
     }
@@ -166,12 +200,12 @@ abstract final class MlKem768 {
         final z = _zetas[kk--];
         for (var j = start; j < start + len; j++) {
           final t = f[j];
-          f[j] = (t + f[j + len]) % q;
-          f[j + len] = z * _mod(f[j + len] - t) % q;
+          f[j] = _csub(t + f[j + len]);
+          f[j + len] = _red(z * _sub(f[j + len], t));
         }
       }
     }
-    return [for (final x in f) x * 3303 % q];
+    return [for (final x in f) _red(x * 3303)];
   }
 
   /// MultiplyNTTs (algoritmos 11 y 12).
@@ -179,13 +213,13 @@ abstract final class MlKem768 {
     final h = List<int>.filled(n, 0);
     for (var i = 0; i < 128; i++) {
       final a0 = a[2 * i], a1 = a[2 * i + 1], b0 = b[2 * i], b1 = b[2 * i + 1];
-      h[2 * i] = (a0 * b0 + a1 * b1 % q * _gammas[i]) % q;
-      h[2 * i + 1] = (a0 * b1 + a1 * b0) % q;
+      h[2 * i] = _red(a0 * b0 + _red(a1 * b1) * _gammas[i]);
+      h[2 * i + 1] = _red(a0 * b1 + a1 * b0);
     }
     return h;
   }
 
-  static List<int> _add(List<int> a, List<int> b) => [for (var i = 0; i < n; i++) (a[i] + b[i]) % q];
+  static List<int> _add(List<int> a, List<int> b) => [for (var i = 0; i < n; i++) _csub(a[i] + b[i])];
 
   // ───────────── K-PKE (sección 5) ─────────────
 
@@ -257,7 +291,8 @@ abstract final class MlKem768 {
     for (var i = 0; i < k; i++) {
       acc = _add(acc, _mul(sHat[i], _ntt(u[i])));
     }
-    final w = [for (var i = 0; i < n; i++) _mod(v[i] - _invNtt(acc)[i])];
+    final vw = _invNtt(acc);
+    final w = [for (var i = 0; i < n; i++) _sub(v[i], vw[i])];
     return _encode([for (final x in w) _compress(x, 1)], 1);
   }
 
@@ -292,7 +327,9 @@ abstract final class MlKem768 {
     for (var i = 0; i < ctBytes; i++) {
       diff |= c[i] ^ c2[i];
     }
-    return Uint8List.fromList(diff == 0 ? k2 : kBar);
+    // Elegir sin ramas: máscara 0xff si son iguales (diff = 0), 0 si no.
+    final mask = ((diff - 1) >> 31) & 0xff;
+    return Uint8List.fromList([for (var i = 0; i < 32; i++) kBar[i] ^ (mask & (k2[i] ^ kBar[i]))]);
   }
 
   /// Comprobación de la clave de encapsular (sección 7.2): largo y que cada coeficiente esté por debajo de q.

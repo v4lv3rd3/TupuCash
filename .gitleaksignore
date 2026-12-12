@@ -15,3 +15,17 @@ d429bf584fd345ae72b215604ff8a47a3e3de632:server/test/two_factor_test.dart:generi
 6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:67
 6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:74
 6522dcf83a862f28a5fff43be2c80f53494df204:packages/core/test/fixtures/e2e-vectors.json:generic-api-key:81
+# Las mismas líneas sin commit: valen para cualquier commit (también las instantáneas de GitHub que crea publish_github.sh).
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:4
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:11
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:18
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:25
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:32
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:39
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:46
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:53
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:60
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:67
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:74
+packages/core/test/fixtures/e2e-vectors.json:generic-api-key:81
+server/test/two_factor_test.dart:generic-api-key:27
