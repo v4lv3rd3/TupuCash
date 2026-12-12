@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tupucash/admin/app.dart';
 import 'package:tupucash/admin/client.dart';
+import 'package:tupucash/data/updates.dart' show appVersion;
 
 /// Panel de administración: entrar y recorrer cada sección en tres tamaños (móvil estrecho con letra grande, móvil y
 /// escritorio), contra un servidor simulado. Si algo se desborda, Flutter lo avisa y el test falla.
@@ -23,7 +24,7 @@ void main() {
     await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
 
-  final now = DateTime(2026, 12, 7, 21, 0).millisecondsSinceEpoch;
+  final now = DateTime.now().millisecondsSinceEpoch;
   final calls = <String>[];
   var loggedIn = false;
 
@@ -41,7 +42,7 @@ void main() {
               return {'user': {'id': 'u1', 'username': 'ana', 'displayName': 'Ana', 'isAdmin': true}};
             })(),
           ('GET', 'summary') => {
-              'version': '0.9.5', 'uptimeSeconds': 93784, 'dbBytes': 20123456, 'freeBytes': 12345678901, 'users': 3, 'admins': 1,
+              'version': appVersion, 'uptimeSeconds': 93784, 'dbBytes': 20123456, 'freeBytes': 12345678901, 'users': 3, 'admins': 1,
               'devices': 5, 'activeDevices': 4, 'jars': 3, 'rows': 25297, 'lastBackup': now, 'unseenErrors': 2, 'reclaimableBytes': 15400000,
             },
           ('GET', 'users') => {
@@ -90,13 +91,13 @@ void main() {
           ('POST', 'compact') => {'freedBytes': 15400000, 'dbBytes': 4723456},
           ('GET', 'logs') => {
               'devices': [
-                {'deviceId': 'd1', 'device': 'Galaxy Tab S9 Ultra', 'platform': 'android', 'user': 'luis.garcia.martinez', 'app': '0.9.5',
+                {'deviceId': 'd1', 'device': 'Galaxy Tab S9 Ultra', 'platform': 'android', 'user': 'luis.garcia.martinez', 'app': appVersion,
                   'reports': 3, 'errors': 4, 'unseen': 2, 'last': now},
               ],
             },
           ('GET', 'perf') => {
               'devices': [
-                {'deviceId': 'd1', 'device': 'Safari en iPhone', 'platform': 'web', 'user': 'luis.garcia.martinez', 'app': '0.9.21',
+                {'deviceId': 'd1', 'device': 'Safari en iPhone', 'platform': 'web', 'user': 'luis.garcia.martinez', 'app': appVersion,
                   'reports': 12, 'last': now},
               ],
             },
@@ -104,10 +105,10 @@ void main() {
               'reports': [
                 for (var i = 0; i < 3; i++)
                   {
-                    'receivedAt': now, 'app': '0.9.21', 'platform': 'web',
+                    'receivedAt': now, 'app': appVersion, 'platform': 'web',
                     'report': {
                       'v': 1, 'from': now - (i + 1) * 300000, 'to': now - i * 300000,
-                      'context': {'app': '0.9.21', 'os': 'web', 'pwa': true, 'renderer': 'canvaskit (js)', 'screen': '390×844', 'dpr': 3,
+                      'context': {'app': appVersion, 'os': 'web', 'pwa': true, 'renderer': 'canvaskit (js)', 'screen': '390×844', 'dpr': 3,
                         'cores': 6, 'userAgent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'},
                       'timings': {
                         'arranque desde la carga': {'n': 1, 'p50': 4210, 'p90': 4210, 'max': 4210},
@@ -137,8 +138,8 @@ void main() {
               },
             },
           ('GET', 'update') || ('POST', 'update/check') => {
-              'current': '0.9.7', 'latest': '0.9.8', 'available': true, 'notes': '## TupuCash 0.9.8\n\n- Novedad uno',
-              'url': 'https://github.com/x/releases/tag/v0.9.8', 'checkedAt': now, 'error': null, 'enabled': true,
+              'current': appVersion, 'latest': appVersion, 'available': false, 'notes': '## TupuCash $appVersion\n\n- Novedad uno',
+              'url': 'https://github.com/x/releases/tag/v$appVersion', 'checkedAt': now, 'error': null, 'enabled': true,
               'selfUpdate': true, 'docker': false, 'status': null, 'pending': false,
             },
           ('GET', 'audit') => {
