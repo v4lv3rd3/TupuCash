@@ -61,6 +61,9 @@ void main() {
                   {'userId': 'u2', 'username': 'luis.garcia.martinez', 'role': 'editor', 'since': now},
                   {'userId': 'u3', 'username': 'marta', 'role': 'viewer', 'since': now},
                 ]},
+                {'id': 'J3', 'name': '', 'encrypted': true, 'rows': 5400, 'lastChange': now, 'deleted': false, 'members': [
+                  {'userId': 'u1', 'username': 'ana', 'role': 'owner', 'since': now},
+                ]},
                 {'id': 'J2', 'name': 'Viaje', 'rows': 80, 'lastChange': now, 'deleted': true, 'members': [
                   {'userId': 'u1', 'username': 'ana', 'role': 'owner', 'since': now},
                 ]},

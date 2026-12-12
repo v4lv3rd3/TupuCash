@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
@@ -7,6 +8,7 @@ import 'package:tupucash_core/tupucash_core.dart';
 
 import 'admin_api.dart' show IpAllow;
 import 'client_ip.dart';
+import 'credentials.dart';
 import 'inflation.dart';
 import 'links.dart';
 import 'static_site.dart';
@@ -82,6 +84,10 @@ class Api {
   /// Contraseñas en un hilo aparte y como mucho dos a la vez.
   late final Passwords passwords = Passwords(hasher);
 
+  /// Cómo entra cada cuenta (clave de entrar o contraseña; ver [Credentials]).
+  late final Credentials credentials =
+      Credentials(store, passwords, kdf: identical(hasher, PasswordHasher.fast) ? Kdf.fast : Kdf.standard);
+
   /// Altas por IP (con el registro abierto) y cambios de contraseña por cuenta: pocos por hora.
   final LoginLimiter signupLimiter = LoginLimiter(maxFailures: 10, window: const Duration(hours: 1));
 
@@ -123,9 +129,14 @@ class Api {
       ..get('/api/info', _info)
       ..post('/api/auth/setup', _setup)
       ..post('/api/auth/register', _register)
+      ..post('/api/auth/prelogin', _prelogin)
       ..post('/api/auth/login', _login)
       ..post('/api/auth/logout', _authed(_logout))
       ..get('/api/me', _authed(_me))
+      ..get('/api/me/keys', _authed(_keys))
+      ..put('/api/me/keys', _authed(_putUserKeys))
+      ..put('/api/jars/<jar>/key', (Request q, String jar) => _authed((q, s) => _putJarKey(q, s, jar))(q))
+      ..delete('/api/jars/<jar>/key', (Request q, String jar) => _authed((q, s) => _deleteJarKey(q, s, jar))(q))
       ..post('/api/me/password', _authed(_password))
       ..post('/api/me/2fa/setup', _authed(_twoFactorSetup))
       ..post('/api/me/2fa/enable', _authed(_twoFactorEnable))
@@ -327,14 +338,13 @@ class Api {
           'La primera cuenta se crea desde la red de casa (o con «tupucash-server user add <nombre> --admin»)');
     }
     final b = await _body(q, BodyLimit.public);
-    final u = _str(b, 'username', max: 64), p = _str(b, 'password', max: 1024);
+    final u = _str(b, 'username', max: 64);
     _checkUsername(u);
-    _checkPassword(p);
-    final hash = await passwords.hash(p);
+    final cred = await _newCredential(u, b);
     final user = store.transaction(() {
       if (store.userCount() > 0) throw const ApiError(409, 'already_setup');
       final id = newId();
-      store.addUser(id, u, hash, admin: true, displayName: _str(b, 'displayName', max: 80, required: false));
+      store.addUser(id, u, cred.hash, admin: true, displayName: _str(b, 'displayName', max: 80, required: false), kdf: (salt: cred.salt, kdf: cred.kdf));
       return store.userById(id)!;
     });
     final d = _device(b);
@@ -356,18 +366,18 @@ class Api {
       throw const ApiError(403, 'bad_invite');
     }
     if (invite == null && !openRegistration) throw const ApiError(403, 'registration_closed');
-    final u = _str(b, 'username', max: 64), p = _str(b, 'password', max: 1024);
+    final u = _str(b, 'username', max: 64);
     _checkUsername(u);
-    _checkPassword(p);
     signupLimiter.fail(ipKey);
-    final hash = await passwords.hash(p);
+    final cred = await _newCredential(u, b);
     final id = newId();
     store.transaction(() {
       if (store.userByName(u) != null) throw const ApiError(409, 'username_taken');
-      store.addUser(id, u, hash, displayName: _str(b, 'displayName', max: 80, required: false));
+      store.addUser(id, u, cred.hash, displayName: _str(b, 'displayName', max: 80, required: false), kdf: (salt: cred.salt, kdf: cred.kdf));
       if (invite != null) {
         store.useInvite(invite.code, id);
-        if (invite.jarId != null && store.roleIn(invite.jarId!, invite.createdBy).role != null) {
+        // (A una hucha cifrada no se entra con invitación hasta la fase 4: el alta sí se hace.)
+        if (invite.jarId != null && store.roleIn(invite.jarId!, invite.createdBy).role != null && !store.isEncrypted(invite.jarId!)) {
           store.addMember(invite.jarId!, id, invite.role ?? 'editor');
         }
       }
@@ -377,18 +387,36 @@ class Api {
     return _json(_session(store.userById(id)!, d.name, d.platform), 201);
   }
 
+  /// Antes de entrar: la sal y los parámetros con los que la app saca su clave de la contraseña (la de una cuenta que no
+  /// existe sale igual de creíble).
+  Future<Response> _prelogin(Request q) async {
+    final b = await _body(q, BodyLimit.public);
+    return _json(credentials.prelogin(_str(b, 'username', max: 64)));
+  }
+
+  /// La credencial de una cuenta nueva: la clave de entrar (la app; la contraseña ya la comprobó ella) o la contraseña.
+  Future<({String hash, Uint8List salt, Kdf kdf})> _newCredential(String username, Map<String, dynamic> b) async {
+    final c = Credentials.fromBody(b);
+    if (c.authKey == null) _checkPassword(c.password ?? '');
+    final r = await credentials.forNew(username, authKey: c.authKey, password: c.password);
+    if (r == null) throw const ApiError(400, 'bad_request', 'Falta la contraseña');
+    return r;
+  }
+
   Future<Response> _login(Request q) async {
     final b = await _body(q, BodyLimit.public);
-    final u = _str(b, 'username', max: 64), p = _str(b, 'password', max: 1024);
+    final u = _str(b, 'username', max: 64);
+    final cred = Credentials.fromBody(b);
+    if (cred.authKey == null && cred.password == null) throw const ApiError(400, 'bad_request', 'Falta la contraseña');
     final keys = ['u:${u.toLowerCase()}', 'ip:${_ip(q)}'];
     if (limiter.blocked(keys)) {
       _note(q).parts.add('bloqueado por demasiados intentos ip=${_ip(q)}');
       throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
     }
     final user = store.userByName(u);
-    final hash = user == null ? null : store.passwordHashOf(user.id);
-    // Sin usuario también se calcula un hash, para no delatar qué usuarios existen por el tiempo de respuesta.
-    final ok = hash != null ? await passwords.verify(p, hash) : (await passwords.verify(p, await _dummy), false).$2;
+    // Con la clave de entrar (la app) o la contraseña (la web); sin usuario también se calcula un hash, para no delatar
+    // qué usuarios existen por el tiempo de respuesta.
+    final ok = await credentials.check(user, authKey: cred.authKey, password: cred.password);
     if (!ok || user == null || user.disabledAt != null) {
       limiter.fail(keys);
       _note(q).parts.add('acceso fallido ip=${_ip(q)}');
@@ -414,7 +442,6 @@ class Api {
     return _json(session);
   }
 
-  late final Future<String> _dummy = passwords.hash('tupucash-dummy-password');
   late final TwoFactorFlows twoFactor = TwoFactorFlows(store, now);
 
   // ───────────── Con sesión ─────────────
@@ -472,6 +499,67 @@ class Api {
     return r;
   }
 
+  // ───────────── Cifrado de extremo a extremo: claves envueltas (el servidor las guarda, no las puede abrir) ─────────────
+
+  static const maxKeyBytes = 16 * 1024;
+
+  /// La clave de la cuenta (envuelta con la contraseña y con la de recuperación) y las de sus huchas cifradas.
+  Future<Response> _keys(Request q, _Session s) async {
+    final uk = store.userKeys(s.user.id);
+    return _json({
+      'user': uk == null ? null : jsonDecode(uk),
+      'jars': {for (final e in store.jarKeysOf(s.user.id).entries) e.key: jsonDecode(e.value)},
+    });
+  }
+
+  static String _keyData(Map<String, dynamic> b) {
+    final d = b['data'];
+    if (d is! Map) throw const ApiError(400, 'bad_request', 'Falta «data»');
+    final j = jsonEncode(d);
+    if (j.length > maxKeyBytes) throw const ApiError(413, 'too_large');
+    return j;
+  }
+
+  Future<Response> _putUserKeys(Request q, _Session s) async {
+    store.setUserKeys(s.user.id, _keyData(await _body(q)));
+    _note(q).parts.add('clave de la cuenta guardada (envuelta)');
+    return _json({'ok': true});
+  }
+
+  /// Cifrar una hucha (o cambiar su clave): solo su propietario y solo si es personal (las compartidas, en la fase 4).
+  /// Una hucha que aún no se ha subido pasa a ser suya (como al subir su primera fila).
+  Future<Response> _putJarKey(Request q, _Session s, String jar) async {
+    final b = await _body(q);
+    final data = _keyData(b);
+    final r = store.roleIn(jar, s.user.id);
+    if (r.role == null) {
+      if (r.exists) throw const ApiError(403, 'forbidden');
+      if (jar.length > 128 || store.ownedJars(s.user.id) >= maxOwnedJars) throw const ApiError(429, 'quota');
+      store.addMember(jar, s.user.id, 'owner');
+    } else if (r.role != 'owner') {
+      throw const ApiError(403, 'forbidden');
+    }
+    if (store.membersOf(jar).length > 1) throw const ApiError(409, 'shared', 'Las huchas compartidas aún no se pueden cifrar');
+    store.setJarKey(jar, data, s.user.id);
+    _note(q).parts.add('hucha cifrada');
+    return _json({'ok': true});
+  }
+
+  /// Dejar de cifrar una hucha (la app ya ha vuelto a subir sus filas sin cifrar).
+  Future<Response> _deleteJarKey(Request q, _Session s, String jar) async {
+    _ownerOnly(jar, s);
+    store.deleteJarKey(jar);
+    _note(q).parts.add('hucha sin cifrar');
+    return _json({'ok': true});
+  }
+
+  /// Compartir una hucha cifrada llega en la fase 4: de momento, no.
+  void _notEncrypted(String? jar) {
+    if (jar != null && store.isEncrypted(jar)) {
+      throw const ApiError(409, 'encrypted', 'Esta hucha está cifrada: compartirla llegará más adelante');
+    }
+  }
+
   Future<Response> _members(Request q, _Session s, String jar) async {
     _roleOf(jar, s.user.id);
     return _json({'members': [for (final m in store.membersOf(jar)) _memberJson(m)]});
@@ -480,6 +568,7 @@ class Api {
   /// El propietario añade a alguien por su nombre de usuario, como editor o lector.
   Future<Response> _addMember(Request q, _Session s, String jar) async {
     _ownerOnly(jar, s);
+    _notEncrypted(jar);
     final b = await _body(q);
     final role = _role(b);
     final u = store.userByName(_str(b, 'username', max: 64));
@@ -549,6 +638,7 @@ class Api {
     } else {
       throw const ApiError(400, 'bad_request', 'Tipo de invitación desconocido');
     }
+    _notEncrypted(jar.isEmpty ? null : jar);
     if (store.activeInvites(s.user.id) >= maxActiveInvites) {
       throw const ApiError(429, 'quota', 'Demasiadas invitaciones sin usar: anula alguna antes de crear otra');
     }
@@ -570,6 +660,7 @@ class Api {
     final jar = invite.jarId!;
     // La hucha tiene que seguir existiendo y quien invitó seguir siendo su propietario.
     if (store.roleIn(jar, invite.createdBy).role != 'owner') throw const ApiError(410, 'bad_invite');
+    _notEncrypted(jar);
     store.transaction(() {
       if (store.roleIn(jar, s.user.id).role == null) store.addMember(jar, s.user.id, invite.role ?? 'editor');
       store.useInvite(invite.code, s.user.id);
@@ -585,14 +676,18 @@ class Api {
     final keys = ['pw:${s.user.id}'];
     if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
     final b = await _body(q, BodyLimit.public);
-    final old = _str(b, 'old', max: 1024), neu = _str(b, 'new', max: 1024);
-    if (!await passwords.verify(old, store.passwordHashOf(s.user.id)!)) {
+    final old = Credentials.fromBody(b, keyField: 'oldAuthKey', passwordField: 'old');
+    final neu = Credentials.fromBody(b, keyField: 'newAuthKey', passwordField: 'new');
+    if (!await credentials.check(s.user, authKey: old.authKey, password: old.password)) {
       limiter.fail(keys);
       throw const ApiError(403, 'bad_credentials');
     }
     limiter.success(keys);
-    _checkPassword(neu);
-    store.setPassword(s.user.id, await passwords.hash(neu));
+    if (neu.authKey == null) _checkPassword(neu.password ?? '');
+    // La clave nueva sale con la misma sal (la app ya la ha calculado así).
+    if (!await credentials.set(s.user.id, s.user.username, authKey: neu.authKey, password: neu.password)) {
+      throw const ApiError(400, 'bad_request', 'Falta la contraseña nueva');
+    }
     store.revokeSessionsOf(s.user.id, exceptDevice: s.device.id);
     _note(q).parts.add('contraseña cambiada; cerradas las demás sesiones');
     return _json({'ok': true});
@@ -604,7 +699,8 @@ class Api {
   Future<void> _checkOwnPassword(Map<String, dynamic> b, _Session s) async {
     final keys = ['pw:${s.user.id}'];
     if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
-    if (!await passwords.verify(_str(b, 'password', max: 1024), store.passwordHashOf(s.user.id)!)) {
+    final c = Credentials.fromBody(b);
+    if (!await credentials.check(s.user, authKey: c.authKey, password: c.password)) {
       limiter.fail(keys);
       throw const ApiError(403, 'bad_credentials');
     }
@@ -667,8 +763,8 @@ class Api {
     if (limiter.blocked(dev)) return _revokeLocked(q, s);
     if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
     final b = await _body(q, BodyLimit.public);
-    final p = _str(b, 'password', max: 1024);
-    if (!await passwords.verify(p, store.passwordHashOf(s.user.id)!)) {
+    final c = Credentials.fromBody(b);
+    if (!await credentials.check(s.user, authKey: c.authKey, password: c.password)) {
       limiter.fail(keys);
       _note(q).parts.add('desbloqueo fallido');
       if (limiter.blocked(dev)) return _revokeLocked(q, s);
@@ -690,17 +786,22 @@ class Api {
     return _json({'ok': true});
   }
 
-  void _checkProtocol(Map<String, dynamic> b) {
+  void _checkProtocol(Map<String, dynamic> b, _Session s) {
     final p = (b['protocol'] as num?)?.toInt() ?? 0;
-    if (p != syncProtocolVersion) {
+    if (p < minSyncProtocolVersion || p > syncProtocolVersion) {
       throw ApiError(426, 'protocol', 'Protocolo $p; el servidor usa el $syncProtocolVersion. Actualiza la app o el servidor.');
+    }
+    // Una app de antes no sabe de huchas cifradas: escribiría lo cifrado tal cual. Se le pide que se actualice (lo que
+    // tenga pendiente se queda en su cola).
+    if (p < 2 && store.hasEncryptedJars(s.user.id)) {
+      throw const ApiError(426, 'protocol', 'Tienes huchas cifradas: actualiza la app para sincronizarlas.');
     }
   }
 
   /// Sube cambios: cada fila se fusiona campo a campo con la del servidor y, si cambia, recibe un `seq` nuevo.
   Future<Response> _push(Request q, _Session s) async {
     final b = await _body(q, BodyLimit.sync);
-    _checkProtocol(b);
+    _checkProtocol(b, s);
     final raw = b['changes'];
     if (raw is! List) throw const FormatException('Falta «changes»');
     if (raw.length > maxBatch) throw const ApiError(413, 'too_many_changes', 'Máximo $maxBatch cambios por envío');
@@ -781,6 +882,12 @@ class Api {
     // Cada fila va en el alcance de su hucha: una que diga ser de otra (o una fila de `jars` con otro id) se rechaza,
     // para que nadie meta filas ajenas en la copia de los demás miembros.
     if (c.table == 'jars' ? c.id != jar : (c.row.data.containsKey('jar_id') && c.row.data['jar_id'] != jar)) return 'invalid';
+    // En una hucha cifrada todo va cifrado (salvo lo que el servidor necesita): un cliente con un fallo no puede dejar
+    // datos a la vista.
+    if (store.isEncrypted(jar) &&
+        c.row.data.entries.any((e) => !E2e.plainFields.contains(e.key) && !E2e.isSealed(e.value))) {
+      return 'not_encrypted';
+    }
     final r = store.roleIn(jar, userId);
     if (r.role == null) {
       // Una hucha que nadie ha subido aún pasa a ser de quien sube su propia fila de `jars`.
@@ -797,17 +904,23 @@ class Api {
   /// Baja lo nuevo de cada alcance al que tiene acceso, desde el cursor que trae el dispositivo.
   Future<Response> _pull(Request q, _Session s) async {
     final b = await _body(q, BodyLimit.sync);
-    _checkProtocol(b);
+    _checkProtocol(b, s);
     final cursors = <String, int>{
       for (final e in ((b['cursors'] as Map?) ?? const {}).entries) e.key as String: (e.value as num).toInt(),
     };
     final limit = ((b['limit'] as num?)?.toInt() ?? 2000).clamp(1, 5000);
     final scopes = [Scope.user(s.user.id), for (final j in store.jarsOf(s.user.id)) Scope.jar(j.jarId)];
+    // Huchas cifradas que este dispositivo aún no puede abrir: no se le mandan (ni avanza su cursor) hasta que pueda.
+    final skip = {for (final x in (b['skip'] as List?) ?? const []) if (x is String) x};
     final out = <SyncChange>[];
     final next = <String, int>{};
     var more = false, bytes = 0;
     for (final sc in scopes) {
       final since = cursors[sc] ?? 0;
+      if (skip.contains(sc)) {
+        next[sc] = since;
+        continue;
+      }
       final room = limit - out.length;
       if (room <= 0 || bytes >= maxPullBytes) {
         more = true;
@@ -899,7 +1012,9 @@ class Api {
     _checkPassword(p);
     if (store.userByName(u) != null) throw const ApiError(409, 'username_taken');
     final id = newId();
-    store.addUser(id, u, await passwords.hash(p), admin: b['isAdmin'] == true, displayName: _str(b, 'displayName', max: 80, required: false));
+    final cred = (await credentials.forNew(u, password: p))!;
+    store.addUser(id, u, cred.hash,
+        admin: b['isAdmin'] == true, displayName: _str(b, 'displayName', max: 80, required: false), kdf: (salt: cred.salt, kdf: cred.kdf));
     return _json({'user': store.userById(id)!.toJson()}, 201);
   }
 
@@ -909,7 +1024,7 @@ class Api {
     if (u == null) throw const ApiError(404, 'not_found');
     if (b['password'] is String) {
       _checkPassword(b['password'] as String);
-      store.setPassword(id, await passwords.hash(b['password'] as String));
+      await credentials.set(id, u.username, password: b['password'] as String, newSalt: true);
       // Contraseña nueva: fuera las sesiones abiertas con la anterior (salvo este dispositivo, si es la propia).
       store.revokeSessionsOf(id, exceptDevice: id == s.user.id ? s.device.id : null);
     }

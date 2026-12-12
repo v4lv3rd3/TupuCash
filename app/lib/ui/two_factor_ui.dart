@@ -95,7 +95,7 @@ Future<void> enableTwoFactor(BuildContext context, WidgetRef ref) async {
   try {
     final api = await _api(ref);
     if (api == null) return;
-    final setup = await api.twoFactorSetup(password);
+    final setup = await api.twoFactorSetup((await ref.read(syncProvider.notifier).credentialFor(password)).body);
     final secret = setup['secret'] as String, uri = setup['uri'] as String;
     if (!context.mounted) return;
     final codes = await showModalBottomSheet<List<String>>(
@@ -229,7 +229,7 @@ Future<void> disableTwoFactor(BuildContext context, WidgetRef ref) async {
   try {
     final api = await _api(ref);
     if (api == null) return;
-    await api.twoFactorDisable(password, otp);
+    await api.twoFactorDisable((await ref.read(syncProvider.notifier).credentialFor(password)).body, otp);
     await ref.read(syncProvider.notifier).refreshAccess();
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(notice(s.tfDisabled, kind: NoticeKind.success));
   } catch (e) {

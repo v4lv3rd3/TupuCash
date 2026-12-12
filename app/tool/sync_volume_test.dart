@@ -43,7 +43,7 @@ void main() {
     // ignore: avoid_print
     print('Datos: $n movimientos (${n * 3} filas) en ${sw.elapsedMilliseconds} ms');
 
-    final r = await SyncApi(base, pin: pin).setup('ana', 'contraseña1', 'A');
+    final r = await SyncApi(base, pin: pin).setup('ana', {'password': 'contraseña1'}, 'A');
     final sA = SyncSession.fromLogin(base, pin, r);
     final sdbA = SyncDb(dbA);
     await sdbA.install();
@@ -54,7 +54,7 @@ void main() {
 
     final dbB = AppDatabase(NativeDatabase.memory());
     await Repository(dbB).ensureDefaultJar('es');
-    final rB = await SyncApi(base, pin: pin).login('ana', 'contraseña1', 'B');
+    final rB = await SyncApi(base, pin: pin).login('ana', {'password': 'contraseña1'}, 'B');
     final sB = SyncSession.fromLogin(base, pin, rB);
     final sdbB = SyncDb(dbB);
     await sdbB.install();

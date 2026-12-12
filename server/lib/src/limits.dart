@@ -112,6 +112,9 @@ class Passwords {
   Future<String> hash(String password) =>
       _gate.run(() => inline ? Future.value(hasher.hash(password)) : _hashApart(hasher, password));
 
+  /// Otro cálculo caro (sacar la clave de entrar de una contraseña), con el mismo tope de dos a la vez.
+  Future<T> limited<T>(Future<T> Function() f) => _gate.run(f);
+
   Future<bool> verify(String password, String encoded) =>
       _gate.run(() => inline ? Future.value(hasher.verify(password, encoded)) : _verifyApart(hasher, password, encoded));
 

@@ -91,6 +91,9 @@
           if (shared) sessionStorage.setItem(SHARED, '1'); else sessionStorage.removeItem(SHARED);
           store.setItem(KEY, session);
           store.setItem('tupucash.active', String(Date.now()));
+          // Para abrir las huchas cifradas sin volver a pedirla: la app la recoge al arrancar y la borra enseguida (y no
+          // vale pasados unos minutos). Solo en esta pestaña.
+          sessionStorage.setItem('tupucash.pw', JSON.stringify({ p: form.password.value, t: Date.now() }));
           location.replace('./');
           return;
         }

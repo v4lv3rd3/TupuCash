@@ -7,6 +7,7 @@ import 'package:shelf_router/shelf_router.dart';
 
 import 'api.dart' show ApiError;
 import 'auth.dart';
+import 'credentials.dart';
 import 'limits.dart';
 import 'update.dart';
 import 'backup.dart';
@@ -100,6 +101,8 @@ class AdminApi {
 
   /// Contraseñas en un hilo aparte y como mucho dos a la vez.
   late final Passwords passwords = Passwords(hasher);
+  late final Credentials credentials =
+      Credentials(store, passwords, kdf: identical(hasher, PasswordHasher.fast) ? Kdf.fast : Kdf.standard);
   static const cookieName = 'tupu_admin';
   static const csrfHeader = 'x-tupucash-admin';
 
@@ -281,7 +284,6 @@ class AdminApi {
 
   // ───────────── Acceso ─────────────
 
-  late final Future<String> _dummy = passwords.hash('tupucash-dummy-password');
   late final TwoFactorFlows twoFactor = TwoFactorFlows(store, DateTime.now);
 
   Future<Response> _login(Request q) async {
@@ -291,8 +293,8 @@ class AdminApi {
     final keys = ['admin:${u.toLowerCase()}', 'ip:${_ip(q)}'];
     if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
     final user = store.userByName(u);
-    final hash = user == null ? null : store.passwordHashOf(user.id);
-    final ok = hash != null ? await passwords.verify(p, hash) : (await passwords.verify(p, await _dummy), false).$2;
+    // El panel manda la contraseña (lo sirve este servidor); se comprueba contra la clave de entrar de la cuenta.
+    final ok = await credentials.check(user, password: p);
     if (!ok || user == null || user.disabledAt != null || !user.isAdmin) {
       limiter.fail(keys);
       log.info('panel: acceso fallido ip=${_ip(q)}');
@@ -367,7 +369,12 @@ class AdminApi {
     return {
       ...u.toJson(),
       'devices': [for (final d in devices) d.toJson()],
-      'jars': [for (final j in store.jarsOf(u.id)) {'id': j.jarId, 'name': store.jarName(j.jarId), 'role': j.role}],
+      'jars': [
+        for (final j in store.jarsOf(u.id)) {'id': j.jarId, 'name': store.jarName(j.jarId), 'role': j.role, 'encrypted': store.isEncrypted(j.jarId)},
+      ],
+      // Tiene huchas cifradas: si se le cambia la contraseña desde aquí, las abrirá con un dispositivo que ya las tenga o
+      // con su clave de recuperación (el panel lo avisa).
+      'encryption': store.hasEncryptedJars(u.id),
       'lastSeenAt': devices.map((d) => d.lastSeenAt ?? 0).fold<int>(0, (x, y) => x > y ? x : y),
     };
   }
@@ -391,7 +398,9 @@ class AdminApi {
     _checkPassword(p);
     if (store.userByName(u) != null) throw const ApiError(409, 'username_taken');
     final id = newId();
-    store.addUser(id, u, await passwords.hash(p), admin: b['isAdmin'] == true, displayName: _str(b, 'displayName', max: 80, required: false));
+    final cred = (await credentials.forNew(u, password: p))!;
+    store.addUser(id, u, cred.hash,
+        admin: b['isAdmin'] == true, displayName: _str(b, 'displayName', max: 80, required: false), kdf: (salt: cred.salt, kdf: cred.kdf));
     _audit(a, 'user.create', target: u, detail: b['isAdmin'] == true ? 'admin' : '');
     return _json({'user': _userJson(store.userById(id)!)}, 201);
   }
@@ -417,7 +426,10 @@ class AdminApi {
     if (b['password'] != null) {
       final p = _str(b, 'password', max: 1024);
       _checkPassword(p);
-      store.setPassword(id, await passwords.hash(p));
+      // La clave de entrar sale de la contraseña nueva con una sal nueva. Ojo: su clave de cifrado iba envuelta con la
+      // contraseña de antes; sus huchas cifradas se abren con un dispositivo que ya las tenga o con su clave de
+      // recuperación (el panel lo avisa).
+      await credentials.set(id, store.userById(id)!.username, password: p, newSalt: true);
       // Contraseña nueva: fuera las sesiones abiertas con la anterior (salvo la de este panel).
       final mine = _cookie(q);
       store.revokeSessionsOf(id, exceptAdminSession: mine == null ? null : tokenHash(mine));
@@ -501,7 +513,7 @@ class AdminApi {
   Future<void> _checkOwnPassword(Map<String, dynamic> b, _Admin a) async {
     final keys = ['adminpw:${a.id}'];
     if (limiter.blocked(keys)) throw const ApiError(429, 'too_many_attempts', 'Demasiados intentos; espera unos minutos');
-    if (!await passwords.verify(_str(b, 'password', max: 1024), store.passwordHashOf(a.id)!)) {
+    if (!await credentials.check(store.userById(a.id), password: _str(b, 'password', max: 1024))) {
       limiter.fail(keys);
       throw const ApiError(403, 'bad_credentials');
     }
@@ -578,6 +590,7 @@ class AdminApi {
               'rows': j.rows,
               'lastChange': j.lastChange,
               'deleted': j.deleted,
+              'encrypted': j.encrypted,
               'members': [
                 for (final m in store.membersOf(j.jarId)) {'userId': m.userId, 'username': m.username, 'role': m.role, 'since': m.since},
               ],
@@ -597,6 +610,7 @@ class AdminApi {
 
   Future<Response> _addMember(Request q, _Admin a, String jar) async {
     _jarExists(jar);
+    if (store.isEncrypted(jar)) throw const ApiError(409, 'encrypted', 'Esta hucha está cifrada: compartirla llegará más adelante');
     final b = await _body(q);
     final role = _role(b);
     final u = store.userByName(_str(b, 'username', max: 64)) ?? (throw const ApiError(404, 'no_such_user'));

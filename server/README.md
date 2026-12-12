@@ -4,7 +4,7 @@ Sincroniza tus huchas entre tus dispositivos. Lo montas tú, en tu casa o donde 
 ningún otro sitio. Es un solo programa con su base de datos (SQLite): sin Docker si no quieres, sin base de datos
 aparte.
 
-> **0.9.22**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
+> **0.9.23**: sincroniza las huchas entre tus dispositivos (también con la app cerrada, si se activa), **comparte huchas**
 > con otras personas (propietario, editor o solo lectura) y trae un **panel de administración** web en su propio puerto
 > (usuarios, huchas, invitaciones, copias y compactar la base). Desde la 0.9.12 sirve también el **cliente web** (la app
 > en el navegador del ordenador o del iPhone).
@@ -16,8 +16,8 @@ aparte.
 1. Descarga `tupucash-server-<versión>-linux-x64.tar.gz` (o `-linux-arm64` para Raspberry Pi y similares) de Releases.
 2. Descomprime e instala:
    ```sh
-   tar xzf tupucash-server-0.9.22-linux-x64.tar.gz
-   cd tupucash-server-0.9.22-linux-x64
+   tar xzf tupucash-server-0.9.23-linux-x64.tar.gz
+   cd tupucash-server-0.9.23-linux-x64
    sudo ./install.sh
    ```
    Queda en `/opt/tupucash`, con sus datos en `/var/lib/tupucash`, la configuración en `/etc/tupucash/server.env` y
@@ -259,6 +259,11 @@ recuperada se vuelve a subir desde él.
   el registro) una fila que no puede leer en vez de quedarse atascada.
 - Detrás de un proxy, solo se cree `X-Forwarded-For` de los proxies que indiques (`TUPUCASH_TRUSTED_PROXIES`).
 - La primera cuenta (administrador) solo se crea desde la red de casa.
+- Cifrado de extremo a extremo (huchas personales): el servidor guarda sus datos cifrados y las claves envueltas, sin
+  poder abrirlas; la app de Android entra con una clave sacada de la contraseña (no la manda). Lo que se sustituye o se
+  borra en la base se sobrescribe con ceros (`secure_delete`). En el panel, esas huchas salen como «Hucha cifrada».
+  Si cambias la contraseña de alguien que cifra, el panel avisa: abrirá sus huchas con un dispositivo que ya las tenga
+  abiertas o con su clave de recuperación.
 - Actualizar desde el panel: solo versiones firmadas con las dos claves del proyecto (ECDSA P-256 y ML-DSA-65 sobre
   `SHA256SUMS.txt`), comprobadas por un servicio aparte; nunca a una versión anterior. Comprobar si hay versión nueva consulta la lista
   pública de versiones de GitHub una vez al día, sin enviar nada tuyo (se puede desactivar).

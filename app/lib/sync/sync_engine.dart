@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:tupucash_core/tupucash_core.dart';
 
+import 'e2e_keyring.dart';
 import 'sync_api.dart';
 import 'sync_db.dart';
 
@@ -177,6 +178,10 @@ class SyncReport {
 
   /// El servidor rechazó cambios porque la hora de este dispositivo va adelantada: se quedan pendientes.
   bool clockAhead = false;
+
+  /// El servidor no aceptó algo sin cifrar en una hucha cifrada (otro dispositivo la acaba de cifrar): hay que traer
+  /// las claves y volver a subirlo.
+  bool needsKeys = false;
   bool get prefsChanged => tables.contains(SyncDb.prefs);
   @override
   String toString() => 'SyncReport(pulled $pulled, applied $applied, pushed $pushed, rejected $rejected)';
@@ -196,7 +201,10 @@ class SyncEngine {
   /// Hucha de prácticas de las guías: nunca se sube.
   final String? practiceJar;
 
-  SyncEngine(this.sdb, this.api, {required this.userId, required String node, this.practiceJar, int Function()? now})
+  /// Claves de las huchas cifradas (null: sin cifrado, p. ej. con un servidor anterior).
+  final E2eKeyring? keys;
+
+  SyncEngine(this.sdb, this.api, {required this.userId, required String node, this.practiceJar, this.keys, int Function()? now})
       : clock = HlcClock(node, now: now);
 
   static const pageSize = 2000, pushBatch = 1000;
@@ -227,7 +235,7 @@ class SyncEngine {
     List<String>? scopes;
     while (true) {
       final t0 = DateTime.now().millisecondsSinceEpoch;
-      final page = await api.pull(cursors, limit: pageSize);
+      final page = await api.pull(cursors, limit: pageSize, skip: keys?.lockedScopes ?? const {});
       scopes = page.scopes ?? scopes;
       rep.serverMs += DateTime.now().millisecondsSinceEpoch - t0;
       if (first) {
@@ -274,8 +282,19 @@ class SyncEngine {
   Future<void> _apply(List<SyncChange> changes, SyncReport rep) async {
     final known = {...sdb.dataTables, SyncDb.prefs};
     final byTable = <String, List<SyncChange>>{};
-    for (final c in changes) {
-      if (!known.contains(c.table)) continue; // de una versión más nueva de la app: se ignora
+    for (final raw in changes) {
+      if (!known.contains(raw.table)) continue; // de una versión más nueva de la app: se ignora
+      // De una hucha cifrada: se descifra antes de nada (si algo no se abre, la fila se salta).
+      final SyncChange c;
+      try {
+        c = keys?.incoming(raw) ?? raw;
+        // Sin claves (no debería pasar): nunca se guarda nada cifrado en la base.
+        if (keys == null && raw.row.data.values.any(E2e.isSealed)) throw E2eError('${raw.table}/${raw.id}');
+      } on E2eError {
+        rep.skipped++;
+        rep.skippedRows.add('${raw.table}/${raw.id}');
+        continue;
+      }
       if (c.table == SyncDb.prefs ? (c.scope != Scope.user(userId) || !isSyncedPref(c.id)) : !Scope.isJar(c.scope)) continue;
       // Una fila que no dice ser de la hucha de su alcance (o no dice de cuál) no se acepta.
       if (c.table != SyncDb.prefs) {
@@ -364,8 +383,15 @@ class SyncEngine {
 
   /// [force]: subir cada fila aunque coincida con la copia acordada (tras recuperar el servidor una copia).
   Future<void> _push(SyncReport rep, void Function(String, int)? progress, {bool force = false}) async {
+    // Huchas que se acaban de cifrar (o de dejar de cifrar): se vuelven a subir enteras, con relojes nuevos (así el
+    // servidor cambia lo que tenía por lo cifrado, o al revés).
+    final rekey = {...?keys?.rekey}..removeWhere((j) => keys!.locked.contains(j));
+    for (final jar in rekey) {
+      await sdb.enqueueJar(jar);
+    }
+    var held = 0;
     while (true) {
-      final entries = await sdb.queue(pushBatch);
+      final entries = await sdb.queue(pushBatch, offset: held);
       if (entries.isEmpty) break;
       final byTable = <String, List<QueueEntry>>{};
       for (final e in entries) {
@@ -393,17 +419,23 @@ class SyncEngine {
             }
             scope = Scope.jar(e.jar!);
           }
+          // Hucha cifrada que aquí no se puede abrir: se queda en la cola hasta que se abra.
+          if (e.jar != null && keys != null && keys!.locked.contains(e.jar)) {
+            held++;
+            continue;
+          }
+          final fresh = e.jar != null && rekey.contains(e.jar);
           final shadow = shadows[e.id];
           if (locals[e.id] == null && (shadow == null || (shadow.data[purgedField] == 1 && !force))) {
             drop.add(e); // creada y borrada sin llegar a subir, o ya borrada en el servidor
             continue;
           }
           // Tras recuperar el servidor una copia, lo ya borrado aquí se le vuelve a mandar tal cual (con su reloj).
-          final row = force && locals[e.id] == null && shadow != null ? shadow : _localRow(table, locals[e.id], shadow);
+          final row = force && locals[e.id] == null && shadow != null ? shadow : _localRow(table, locals[e.id], shadow, fresh: fresh);
           // Sin cambios, o solo la fecha de modificación (algo que se volvió a guardar igual): no se sube, y aquí se
           // deja la fecha que tiene el servidor (así todos los dispositivos siguen siendo idénticos).
           final diff = shadow == null ? const <String>[] : changedFields(shadow.data, row.data);
-          if (!force && shadow != null && diff.every(_bookkeeping.contains)) {
+          if (!force && !fresh && shadow != null && diff.every(_bookkeeping.contains)) {
             drop.add(e);
             if (diff.isNotEmpty && table != SyncDb.prefs) {
               resets.add(('UPDATE "$table" SET ${[for (final f in diff) '"$f" = ?'].join(', ')} WHERE id = ?', [for (final f in diff) shadow.data[f], e.id]));
@@ -416,7 +448,7 @@ class SyncEngine {
       var rejected = const <SyncRejection>[];
       if (send.isNotEmpty) {
         final t0 = DateTime.now().millisecondsSinceEpoch;
-        final r = await api.push([for (final s in send) s.$2]);
+        final r = await api.push([for (final s in send) keys?.outgoing(s.$2) ?? s.$2]);
         rep.serverMs += DateTime.now().millisecondsSinceEpoch - t0;
         rejected = r.rejected;
       }
@@ -445,6 +477,12 @@ class SyncEngine {
           rep.clockAhead = true;
           continue;
         }
+        // Sin cifrar en una hucha que otro dispositivo acaba de cifrar: se queda en la cola (con las claves, se sube).
+        if (reason == 'not_encrypted') {
+          rep.needsKeys = true;
+          held++;
+          continue;
+        }
         if (reason == null) {
           stmts.add(sdb.shadowStmt(e.table, e.id, mergeRows(shadow, change.row).row));
           rep.pushedBy[e.table] = (rep.pushedBy[e.table] ?? 0) + 1;
@@ -459,16 +497,23 @@ class SyncEngine {
       if (reverts.isNotEmpty) await sdb.applying(() => sdb.runAll(reverts));
       rep.pushed += send.length - rejected.length;
       rep.rejected += rejected.length;
-      // Lo rechazado por la hora se queda en la cola: se reintenta en la próxima vuelta (no en bucle ahora).
-      if (rep.clockAhead) break;
+      // Lo rechazado por la hora (o por ir sin cifrar) se queda en la cola: se reintenta en la próxima vuelta.
+      if (rep.clockAhead || rep.needsKeys) break;
       if (rejected.isNotEmpty) await sdb.setMeta('lastRejected', jsonEncode([for (final r in rejected.take(20)) r.toJson()]));
       progress?.call('push', rep.pushed);
+    }
+    // Las huchas que ya se han subido enteras, hechas.
+    if (rekey.isNotEmpty && !rep.clockAhead && !rep.needsKeys) {
+      final left = await sdb.queuedJars();
+      keys!.rekey.removeAll(rekey.where((j) => !left.contains(j)));
+      await keys!.save();
     }
   }
 
   /// La versión local de una fila con sus relojes: los campos que no cambiaron desde [shadow] conservan su reloj; los
   /// cambiados llevan el de cuándo se editó la fila (`updated_at`), siempre posterior al que tenían.
-  SyncRow _localRow(String table, Map<String, Object?>? local, Shadow? shadow) {
+  /// [fresh]: todos los campos con reloj nuevo (al cifrar o dejar de cifrar su hucha).
+  SyncRow _localRow(String table, Map<String, Object?>? local, Shadow? shadow, {bool fresh = false}) {
     final now = clock.now();
     final data = local ?? {purgedField: 1, if (table != SyncDb.prefs) 'deleted_at': shadow?.data['deleted_at'] ?? now};
     // Cuándo se editó; nunca más tarde que ahora (si el móvil tuvo la hora adelantada, al corregirla no queda un
@@ -479,7 +524,7 @@ class SyncEngine {
     final clocks = <String, String>{};
     for (final f in data.keys) {
       final old = shadow?.clock[f];
-      if (!changed.contains(f) && old != null) {
+      if (!fresh && !changed.contains(f) && old != null) {
         clocks[f] = old;
         continue;
       }

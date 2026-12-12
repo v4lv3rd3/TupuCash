@@ -42,6 +42,16 @@ web. Fuente de verdad del diseño: `docs/SPEC.md` y `docs/DATA_MODEL.md`.
   notifiers (bloquea el tiempo simulado).
 - Cada fallo arreglado lleva su prueba; los de seguridad, en `server/test/hardening_test.dart`.
 
+## Cifrado de extremo a extremo
+
+- Las piezas, en `packages/core/lib/src/e2e.dart` (solo se combinan primitivas de pointycastle, probadas contra
+  referencias). En la app, `sync/e2e_keyring.dart`; el motor cifra al subir y descifra al bajar: en la base local todo va
+  en claro y **nunca** se guarda un valor cifrado (`e1:`).
+- Solo van en claro `E2e.plainFields` (lo que el servidor necesita). El servidor no acepta nada más sin cifrar en una
+  hucha cifrada.
+- La app no manda la contraseña: `Credential.derive` (prelogin → Argon2id → clave de entrar). La web y el panel sí.
+- Protocolo de sincronización 2 (el 1 sigue valiendo mientras la cuenta no tenga huchas cifradas).
+
 ## Versiones
 
 - Cada versión es el siguiente parche (0.9.11, 0.9.12…); nunca cuatro números.

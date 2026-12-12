@@ -34,6 +34,7 @@ import 'sync_page.dart';
 import 'theme.dart';
 import 'tutorial.dart';
 import 'txn_pages.dart';
+import 'e2e_ui.dart';
 import 'two_factor_ui.dart';
 import 'update_ui.dart';
 import 'web_lock.dart';
@@ -411,7 +412,7 @@ class SettingsPage extends ConsumerWidget {
         if (ref.watch(syncProvider.select((x) => x.connected)))
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Panel(padding: const EdgeInsets.symmetric(vertical: 4), child: const TwoFactorTile()),
+            child: Panel(padding: const EdgeInsets.symmetric(vertical: 4), child: const Column(children: [TwoFactorTile(), E2eTile()])),
           ),
         if (jar != null) ...[
           SectionLabel('${s.thisJar} · ${jar.name}'),

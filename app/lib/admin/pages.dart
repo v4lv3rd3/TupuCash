@@ -83,6 +83,10 @@ class _LoadedState extends State<Loaded> {
 }
 
 /// Una sección sin nada que enseñar.
+/// El nombre de una hucha en el panel: las cifradas no lo enseñan (el servidor no lo puede leer).
+String jarTitle(AdminS s, Map<String, dynamic> j) =>
+    j['encrypted'] == true ? s.encryptedJar : ((j['name'] as String).isEmpty ? s.noName : j['name'] as String);
+
 Widget emptyPage(String text) => pageList([
   Padding(
     padding: const EdgeInsets.all(32),
@@ -955,7 +959,7 @@ class _UserDialogState extends State<UserDialog> {
                         children: [
                           Expanded(
                             child: Text(
-                              (j['name'] as String).isEmpty ? s.noName : j['name'] as String,
+                              jarTitle(s, j),
                               style: T.tx(14, FontWeight.w600, T.text),
                             ),
                           ),
@@ -979,7 +983,7 @@ class _UserDialogState extends State<UserDialog> {
                   Text(s.willDelete, style: T.tx(14, FontWeight.w700, T.expense)),
                   for (final j in deleted)
                     Text(
-                      '· ${(j['name'] as String).isEmpty ? s.noName : j['name']}',
+                      '· ${jarTitle(s, j)}',
                       style: T.tx(14, FontWeight.w500, T.text),
                     ),
                 ],
@@ -1049,7 +1053,10 @@ class _UserDialogState extends State<UserDialog> {
               if (r != null && r[0].isNotEmpty) await _patch({'username': r[0]});
             }),
             action(Icons.password_rounded, s.resetPassword, () async {
-              final r = await askFields(context, s.resetPassword, [(s.newPassword, true, '')]);
+              final r = await askFields(context, s.resetPassword, [(s.newPassword, true, '')],
+                  extra: u['encryption'] == true
+                      ? (_) => Text(s.resetPasswordE2e, style: T.tx(13, FontWeight.w600, T.expense))
+                      : null);
               if (r != null && r[0].isNotEmpty) await _patch({'password': r[0]}, ok: s.passwordChanged);
             }),
             if (!isMe)
@@ -1091,7 +1098,7 @@ class _UserDialogState extends State<UserDialog> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
                   child: Text(
-                    '${(j['name'] as String).isEmpty ? s.noName : j['name']} · ${s.role(j['role'] as String)}',
+                    '${jarTitle(s, j)} · ${s.role(j['role'] as String)}',
                     style: T.tx(14, FontWeight.w500, T.text),
                   ),
                 ),
@@ -1207,7 +1214,7 @@ class _JarsPageState extends State<JarsPage> {
         if (ids.contains(j['id'])) j,
     ];
     final words = (List.of(s.confirmWords)..shuffle(Random())).take(3).join(' ');
-    final names = [for (final j in chosen) (j['name'] as String).isEmpty ? s.noName : j['name'] as String];
+    final names = [for (final j in chosen) jarTitle(s, j)];
     if (!await confirmByTyping(
       context,
       title: s.deleteJarsQ(chosen.length),
@@ -1301,8 +1308,11 @@ class _JarsPageState extends State<JarsPage> {
                               onChanged: (v) =>
                                   setState(() => v == true ? sel.add(j['id'] as String) : sel.remove(j['id'])),
                             ),
-                      title: (j['name'] as String).isEmpty ? s.noName : j['name'] as String,
-                      badges: [if (j['deleted'] == true) badge(s.deletedInApp, T.textDim)],
+                      title: jarTitle(s, j),
+                      badges: [
+                        if (j['encrypted'] == true) badge(s.encryptedBadge, context.accent.color),
+                        if (j['deleted'] == true) badge(s.deletedInApp, T.textDim),
+                      ],
                       lines: [
                         [
                           for (final m in listOf(j, 'members'))
@@ -1343,7 +1353,7 @@ class JarDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.a;
-    final name = (jar['name'] as String).isEmpty ? s.noName : jar['name'] as String;
+    final name = jarTitle(s, jar);
     final members = listOf(jar, 'members');
     Future<void> member(Map<String, dynamic> m) async {
       if (m['role'] == 'owner') return;
@@ -1475,7 +1485,7 @@ class _InvitesPageState extends State<InvitesPage> {
         for (final j in jars)
           (
             j['id'] as String,
-            (j['name'] as String).isEmpty ? s.noName : j['name'] as String,
+            jarTitle(s, j),
             null,
             Icons.savings_rounded,
           ),

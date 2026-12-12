@@ -118,6 +118,19 @@ class SyncDb {
     await db.customStatement("INSERT OR REPLACE INTO sync_queue (tbl, id, jar) SELECT 'prefs', key, NULL FROM prefs");
   }
 
+  /// Apunta para subir todo lo de una hucha (al cifrarla o al dejar de cifrarla).
+  Future<void> enqueueJar(String jarId) async {
+    for (final t in dataTables) {
+      final col = t == 'jars' ? 'id' : 'jar_id';
+      await db.customStatement("INSERT OR REPLACE INTO sync_queue (tbl, id, jar) SELECT '$t', id, $col FROM \"$t\" WHERE $col = ?", [jarId]);
+    }
+  }
+
+  /// Huchas con algo en la cola.
+  Future<Set<String>> queuedJars() async => {
+        for (final r in await db.customSelect('SELECT DISTINCT jar FROM sync_queue WHERE jar IS NOT NULL').get()) r.read<String>('jar'),
+      };
+
   /// Apunta también lo que solo está en la copia acordada (p. ej. filas borradas aquí del todo), para volver a subirlo.
   Future<void> enqueueShadows() => db.customStatement('''
       INSERT OR IGNORE INTO sync_queue (tbl, id, jar)
@@ -135,10 +148,12 @@ class SyncDb {
   Future<void> setMeta(String key, String value) =>
       db.customStatement('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)', [key, value]);
 
-  Future<List<QueueEntry>> queue(int limit) async => [
+  /// [offset]: las primeras que se saltan (se quedan en la cola esperando, p. ej. de una hucha cifrada que aquí aún no
+  /// se puede abrir).
+  Future<List<QueueEntry>> queue(int limit, {int offset = 0}) async => [
         for (final r in await db.customSelect(
-            "SELECT n, tbl, id, jar FROM sync_queue ORDER BY (tbl = 'jars') DESC, n LIMIT ?",
-            variables: [Variable(limit)]).get())
+            "SELECT n, tbl, id, jar FROM sync_queue ORDER BY (tbl = 'jars') DESC, n LIMIT ? OFFSET ?",
+            variables: [Variable(limit), Variable(offset)]).get())
           (n: r.read<int>('n'), table: r.read<String>('tbl'), id: r.read<String>('id'), jar: r.readNullable<String>('jar')),
       ];
 

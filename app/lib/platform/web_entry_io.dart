@@ -16,3 +16,6 @@ void webReload() {}
 /// Última vez que se usó el cliente web (para bloquearlo al volver tras un rato). En el móvil, nada.
 int? webLastActive() => null;
 void webSetLastActive(int ms) {}
+
+/// La contraseña de la página de entrada del cliente web (para abrir las huchas cifradas). En el móvil, nada.
+String? takeSignInPassword() => null;

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:drift/wasm.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -69,3 +70,19 @@ web.Storage get _activityStore => sharedComputer ? web.window.sessionStorage : w
 /// cerrar el navegador).
 int? webLastActive() => int.tryParse(_activityStore.getItem(_activeKey) ?? '');
 void webSetLastActive(int ms) => _activityStore.setItem(_activeKey, '$ms');
+
+/// La contraseña que dejó la página de entrada para abrir las huchas cifradas sin pedirla otra vez: se recoge una vez
+/// (se borra al leerla) y solo vale unos minutos.
+String? takeSignInPassword() {
+  try {
+    final raw = web.window.sessionStorage.getItem('tupucash.pw');
+    web.window.sessionStorage.removeItem('tupucash.pw');
+    if (raw == null) return null;
+    final m = jsonDecode(raw) as Map;
+    final t = (m['t'] as num?)?.toInt() ?? 0;
+    if (DateTime.now().millisecondsSinceEpoch - t > const Duration(minutes: 5).inMilliseconds) return null;
+    return m['p'] as String?;
+  } catch (_) {
+    return null;
+  }
+}

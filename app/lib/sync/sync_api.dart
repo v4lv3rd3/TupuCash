@@ -104,30 +104,61 @@ class SyncApi {
 
   static Map<String, String> _device(String name) => {'name': name, 'platform': osName};
 
-  /// [otp]: el código de la verificación en dos pasos (o uno de recuperación), si el servidor lo pide (`otp_required`).
-  Future<Map<String, dynamic>> login(String user, String password, String deviceName, {String? otp}) => call('POST',
-      '/api/auth/login', {'username': user, 'password': password, 'device': _device(deviceName), 'otp': ?otp});
+  /// Protocolo con el que se habla: el de la app o, con un servidor anterior, el suyo (sin huchas cifradas).
+  int protocol = syncProtocolVersion;
 
-  // Verificación en dos pasos de la cuenta.
-  Future<Map<String, dynamic>> twoFactorSetup(String password) => call('POST', '/api/me/2fa/setup', {'password': password});
+  /// ¿Sabe el servidor de huchas cifradas (y de entrar con la clave)?
+  bool get e2e => protocol >= 2;
+
+  /// Pregunta al servidor su protocolo (una vez) y se ajusta a él.
+  Future<void> negotiate() async {
+    final info = await call('GET', '/api/info');
+    final p = (info['protocol'] as num?)?.toInt() ?? 1;
+    protocol = p < syncProtocolVersion ? p : syncProtocolVersion;
+  }
+
+  /// Sal y parámetros para sacar la clave maestra de la contraseña (null: servidor anterior, se entra con la
+  /// contraseña como siempre).
+  Future<Map<String, dynamic>?> prelogin(String user) async {
+    try {
+      return await call('POST', '/api/auth/prelogin', {'username': user});
+    } on SyncError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// [cred]: `{'authKey': …}` (la app) o `{'password': …}` (cuenta de antes, o servidor anterior); ver [Credential].
+  /// [otp]: el código de la verificación en dos pasos (o uno de recuperación), si el servidor lo pide (`otp_required`).
+  Future<Map<String, dynamic>> login(String user, Map<String, String> cred, String deviceName, {String? otp}) => call('POST',
+      '/api/auth/login', {'username': user, ...cred, 'device': _device(deviceName), 'otp': ?otp});
+
+  // Verificación en dos pasos de la cuenta ([cred]: como al entrar).
+  Future<Map<String, dynamic>> twoFactorSetup(Map<String, String> cred) => call('POST', '/api/me/2fa/setup', cred);
   Future<Map<String, dynamic>> twoFactorEnable(String code) => call('POST', '/api/me/2fa/enable', {'code': code});
-  Future<Map<String, dynamic>> twoFactorDisable(String password, String otp) =>
-      call('POST', '/api/me/2fa/disable', {'password': password, 'otp': otp});
+  Future<Map<String, dynamic>> twoFactorDisable(Map<String, String> cred, String otp) =>
+      call('POST', '/api/me/2fa/disable', {...cred, 'otp': otp});
   Future<Map<String, dynamic>> twoFactorSkip() => call('POST', '/api/me/2fa/skip');
 
-  Future<Map<String, dynamic>> setup(String user, String password, String deviceName) =>
-      call('POST', '/api/auth/setup', {'username': user, 'password': password, 'device': _device(deviceName)});
+  Future<Map<String, dynamic>> setup(String user, Map<String, String> cred, String deviceName) =>
+      call('POST', '/api/auth/setup', {'username': user, ...cred, 'device': _device(deviceName)});
 
   /// Darse de alta (registro abierto o con [invite], un código de invitación de alta).
-  Future<Map<String, dynamic>> register(String user, String password, String deviceName, {String? invite}) => call('POST',
-      '/api/auth/register', {'username': user, 'password': password, 'device': _device(deviceName), if (invite != null && invite.isNotEmpty) 'invite': invite});
+  Future<Map<String, dynamic>> register(String user, Map<String, String> cred, String deviceName, {String? invite}) => call('POST',
+      '/api/auth/register', {'username': user, ...cred, 'device': _device(deviceName), if (invite != null && invite.isNotEmpty) 'invite': invite});
+
+  // Cifrado de extremo a extremo: claves envueltas (el servidor las guarda, no las abre).
+  Future<Map<String, dynamic>> keys() => call('GET', '/api/me/keys');
+  Future<void> putUserKeys(Map<String, Object?> data) => call('PUT', '/api/me/keys', {'data': data});
+  Future<void> putJarKey(String jarId, Map<String, Object?> data) => call('PUT', '/api/jars/${Uri.encodeComponent(jarId)}/key', {'data': data});
+  Future<void> deleteJarKey(String jarId) => call('DELETE', '/api/jars/${Uri.encodeComponent(jarId)}/key');
 
   Future<void> logout() => call('POST', '/api/auth/logout');
 
   Future<Map<String, dynamic>> me() => call('GET', '/api/me');
 
   Future<({int accepted, List<SyncRejection> rejected})> push(List<SyncChange> changes) async {
-    final r = await call('POST', '/api/sync/push', {'protocol': syncProtocolVersion, 'changes': [for (final c in changes) c.toJson()]});
+    final r = await call('POST', '/api/sync/push', {'protocol': protocol, 'changes': [for (final c in changes) c.toJson()]});
     return (
       accepted: (r['accepted'] as num?)?.toInt() ?? 0,
       rejected: [for (final x in (r['rejected'] as List? ?? const [])) SyncRejection.fromJson((x as Map).cast<String, dynamic>())],
@@ -138,8 +169,9 @@ class SyncApi {
   /// Lo nuevo de cada alcance. [scopes]: los alcances a los que tiene acceso (null si el servidor no lo dice).
   Future<({List<SyncChange> changes, Map<String, int> cursors, bool more, String? epoch, List<String>? scopes})> pull(
       Map<String, int> cursors,
-      {int limit = 1000}) async {
-    final r = await call('POST', '/api/sync/pull', {'protocol': syncProtocolVersion, 'cursors': cursors, 'limit': limit});
+      {int limit = 1000, Set<String> skip = const {}}) async {
+    // [skip]: huchas cifradas que aquí aún no se pueden abrir (no se bajan ni avanza su cursor).
+    final r = await call('POST', '/api/sync/pull', {'protocol': protocol, 'cursors': cursors, 'limit': limit, if (skip.isNotEmpty) 'skip': skip.toList()});
     return (
       changes: [for (final x in (r['changes'] as List? ?? const [])) SyncChange.fromJson((x as Map).cast<String, dynamic>())],
       cursors: {for (final e in ((r['cursors'] as Map?) ?? const {}).entries) e.key as String: (e.value as num).toInt()},

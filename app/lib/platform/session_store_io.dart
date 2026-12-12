@@ -34,6 +34,11 @@ class FileSessionStore implements SessionStore {
 
 SessionStore platformSessionStore() => FileSessionStore();
 
+/// Las claves del cifrado de extremo a extremo de este móvil (`e2e_keys.json`, en la carpeta privada de la app; la lee
+/// también la sincronización en segundo plano).
+SessionStore platformE2eStore() =>
+    FileSessionStore(() async => File('${(await getApplicationSupportDirectory()).path}/e2e_keys.json'));
+
 /// En el móvil no hay «ordenador compartido».
 bool get sharedComputer => false;
 set sharedComputer(bool v) {}

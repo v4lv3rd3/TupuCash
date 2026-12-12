@@ -24,6 +24,7 @@ import 'more.dart';
 import 'quick_entry.dart';
 import 'reports.dart';
 import 'app_switch.dart';
+import 'e2e_ui.dart';
 import 'perf_scope.dart';
 import 'theme.dart';
 import 'guided_tours.dart';
@@ -43,6 +44,7 @@ class Shell extends ConsumerStatefulWidget {
 
 class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   int index = 0;
+  bool _e2eChecked = false, _e2eWarned = false;
   StreamSubscription<Uri?>? _widgetClicks;
   StreamSubscription<Set<TableUpdate>>? _dataChanges;
   Timer? _remindDebounce;
@@ -227,6 +229,23 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       if (prev?.jarId != next.jarId || prev?.accent != next.accent) _syncWidgets();
     });
     // Otras pantallas (los tutoriales) pueden pedir ir a una pestaña.
+    // Cifrado de extremo a extremo, cuando el servidor ya ha dicho cómo está (una vez por arranque y nunca en mitad de
+    // una guía): si aquí está cerrado, avisar; si no, ofrecer cifrar las huchas (una vez por cuenta).
+    ref.listen(syncProvider.select((x) => x.lastSync), (prev, next) {
+      final st = ref.read(e2eStatusProvider);
+      if (_e2eChecked || next == null || !st.available || ref.read(guideProvider).active || appLocked.value) return;
+      _e2eChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!context.mounted) return;
+        if (!_e2eWarned) {
+          _e2eWarned = true;
+          await maybeWarnE2eLocked(context, ref);
+        }
+        if (!context.mounted) return;
+        // Si aún no había nada que ofrecer (la hucha todavía no estaba en el servidor), se mira tras la siguiente.
+        if (!await maybeOfferE2e(context, ref)) _e2eChecked = false;
+      });
+    });
     ref.listen(shellTabProvider, (_, t) {
       if (t != index) setState(() => index = t);
     });

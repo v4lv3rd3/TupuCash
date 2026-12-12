@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
 import 'package:tupucash_core/tupucash_core.dart';
 
 import 'auth.dart' show newId, randomBytes;
+import 'credentials.dart' show Kdf;
 
 /// Un usuario del servidor.
 class User {
@@ -57,13 +59,16 @@ class Store {
     db.execute('PRAGMA journal_mode = WAL');
     db.execute('PRAGMA synchronous = NORMAL');
     db.execute('PRAGMA busy_timeout = 5000');
+    // Lo que se borra o se sustituye se sobrescribe con ceros: al cifrar una hucha, lo de antes (a la vista) no se queda
+    // en el fichero esperando a que se reaproveche su sitio.
+    db.execute('PRAGMA secure_delete = ON');
     _migrate();
   }
 
   factory Store.open(String path) => Store(sqlite3.open(path));
   factory Store.memory() => Store(sqlite3.openInMemory());
 
-  static const schemaVersion = 6;
+  static const schemaVersion = 7;
 
   void _migrate() {
     final v = db.select('PRAGMA user_version').first.values.first as int;
@@ -152,6 +157,18 @@ class Store {
         CREATE INDEX client_perf_device ON client_perf(device_id, received_at);
       ''');
       db.execute('PRAGMA user_version = 6');
+    }
+    if (v < 7) {
+      // Cifrado de extremo a extremo (fase 3): con qué sal y parámetros saca cada cuenta su clave maestra (vacío: cuenta
+      // de antes, con el hash de la contraseña), la clave de la cuenta envuelta (con la contraseña y con la de
+      // recuperación) y la de cada hucha cifrada (envuelta con la de la cuenta de su dueño). El servidor no puede abrir
+      // ninguna.
+      db.execute('''
+        ALTER TABLE users ADD COLUMN kdf TEXT;
+        CREATE TABLE user_keys (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL);
+        CREATE TABLE jar_keys (jar_id TEXT PRIMARY KEY, data TEXT NOT NULL, set_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      ''');
+      db.execute('PRAGMA user_version = 7');
     }
     // «Época» de los datos: cambia al recuperar una copia, para que los dispositivos lo noten y vuelvan a subir lo suyo.
     db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', ?)", [newId()]);
@@ -357,11 +374,72 @@ class Store {
 
   List<User> users() => [for (final r in db.select('SELECT * FROM users ORDER BY username')) _user(r)];
 
-  void addUser(String id, String username, String passwordHash, {bool admin = false, String displayName = ''}) => db.execute(
-      'INSERT INTO users (id, username, display_name, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, username, displayName, passwordHash, admin ? 1 : 0, _now()]);
+  /// [kdf]: sal y parámetros de la clave maestra (sin ellos, [passwordHash] es el de la contraseña: cuenta de antes).
+  void addUser(String id, String username, String passwordHash,
+          {bool admin = false, String displayName = '', ({Uint8List salt, Kdf kdf})? kdf}) =>
+      db.execute(
+          'INSERT INTO users (id, username, display_name, password_hash, is_admin, created_at, kdf) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [id, username, displayName, passwordHash, admin ? 1 : 0, _now(), kdf == null ? null : _kdfJson(kdf.salt, kdf.kdf)]);
 
-  void setPassword(String userId, String hash) => db.execute('UPDATE users SET password_hash = ? WHERE id = ?', [hash, userId]);
+  /// Solo para cuentas de antes (hash de la contraseña): las de ahora van con [setCredential].
+  void setPassword(String userId, String hash) => db.execute('UPDATE users SET password_hash = ?, kdf = NULL WHERE id = ?', [hash, userId]);
+
+  static String _kdfJson(Uint8List salt, Kdf k) =>
+      jsonEncode({'salt': base64.encode(salt), 'm': k.memoryKiB, 't': k.iterations, 'p': k.lanes});
+
+  /// La credencial de una cuenta: el hash de su clave de entrar y con qué la saca de la contraseña.
+  void setCredential(String userId, String hash, Uint8List salt, Kdf k) =>
+      db.execute('UPDATE users SET password_hash = ?, kdf = ? WHERE id = ?', [hash, _kdfJson(salt, k), userId]);
+
+  ({Uint8List salt, Kdf kdf})? kdfOf(String userId) {
+    final raw = db.select('SELECT kdf FROM users WHERE id = ?', [userId]).firstOrNull?['kdf'] as String?;
+    if (raw == null) return null;
+    final m = jsonDecode(raw) as Map;
+    return (salt: base64.decode(m['salt'] as String), kdf: Kdf(m['m'] as int, m['t'] as int, m['p'] as int));
+  }
+
+  /// Secreto del servidor para las sales de las cuentas que no existen o son de antes (se crea la primera vez).
+  late final Uint8List kdfSecret = () {
+    final r = db.select("SELECT value FROM meta WHERE key = 'kdf_secret'");
+    if (r.isNotEmpty) return base64.decode(r.first['value'] as String);
+    final v = randomBytes(32);
+    db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('kdf_secret', ?)", [base64.encode(v)]);
+    return base64.decode(db.select("SELECT value FROM meta WHERE key = 'kdf_secret'").first['value'] as String);
+  }();
+
+  // ───────────── Claves del cifrado de extremo a extremo (envueltas: el servidor no las puede abrir) ─────────────
+
+  String? userKeys(String userId) => db.select('SELECT data FROM user_keys WHERE user_id = ?', [userId]).firstOrNull?['data'] as String?;
+
+  void setUserKeys(String userId, String data) => db.execute(
+      'INSERT INTO user_keys (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
+      [userId, data, _now()]);
+
+  String? jarKey(String jarId) => db.select('SELECT data FROM jar_keys WHERE jar_id = ?', [jarId]).firstOrNull?['data'] as String?;
+
+  /// Cifrada: con clave (no con la marca de «dejar de cifrar», que también se guarda aquí para los dispositivos).
+  bool isEncrypted(String jarId) =>
+      db.select("SELECT 1 FROM jar_keys WHERE jar_id = ? AND json_extract(data, '\$.disabled') IS NOT 1", [jarId]).isNotEmpty;
+
+  /// ¿Tiene [userId] alguna hucha cifrada?
+  bool hasEncryptedJars(String userId) => db.select(
+      "SELECT 1 FROM jar_keys k JOIN members m ON m.jar_id = k.jar_id WHERE m.user_id = ? AND json_extract(k.data, '\$.disabled') IS NOT 1 LIMIT 1",
+      [userId]).isNotEmpty;
+
+  /// Las claves de las huchas cifradas de las que es miembro [userId].
+  Map<String, String> jarKeysOf(String userId) => {
+        for (final r in db.select('SELECT k.jar_id, k.data FROM jar_keys k JOIN members m ON m.jar_id = k.jar_id WHERE m.user_id = ?', [userId]))
+          r['jar_id'] as String: r['data'] as String,
+      };
+
+  Set<String> get encryptedJars => {for (final r in db.select('SELECT jar_id FROM jar_keys')) r['jar_id'] as String};
+
+  void setJarKey(String jarId, String data, String userId) => db.execute(
+      'INSERT INTO jar_keys (jar_id, data, set_by, updated_at) VALUES (?, ?, ?, ?) '
+      'ON CONFLICT(jar_id) DO UPDATE SET data = excluded.data, set_by = excluded.set_by, updated_at = excluded.updated_at',
+      [jarId, data, userId, _now()]);
+
+  void deleteJarKey(String jarId) => db.execute('DELETE FROM jar_keys WHERE jar_id = ?', [jarId]);
 
   void setDisabled(String userId, bool disabled) {
     db.execute('UPDATE users SET disabled_at = ? WHERE id = ?', [disabled ? _now() : null, userId]);
@@ -469,11 +547,12 @@ class Store {
     final r = _selRow.select([Scope.jar(jarId), 'jars', jarId]);
     if (r.isEmpty) return '';
     final d = jsonDecode(r.first['data'] as String);
-    return d is Map && d['name'] is String ? d['name'] as String : '';
+    // Cifrada: el nombre tampoco se ve.
+    return d is Map && d['name'] is String && !E2e.isSealed(d['name']) ? d['name'] as String : '';
   }
 
   /// Todas las huchas con algún miembro: nombre, filas, último cambio y si está borrada en la app.
-  List<({String jarId, String name, int rows, int? lastChange, bool deleted})> jars() {
+  List<({String jarId, String name, int rows, int? lastChange, bool deleted, bool encrypted})> jars() {
     final stats = {
       for (final r in db.select("SELECT scope, COUNT(*) AS n, MAX(updated_at) AS last FROM rows WHERE scope LIKE 'j:%' GROUP BY scope"))
         Scope.idOf(r['scope'] as String): (r['n'] as int, r['last'] as int?),
@@ -484,12 +563,14 @@ class Store {
           final id = r['jar_id'] as String;
           final row = _selRow.select([Scope.jar(id), 'jars', id]);
           final data = row.isEmpty ? null : jsonDecode(row.first['data'] as String) as Map;
+          final name = data?['name'];
           return (
             jarId: id,
-            name: (data?['name'] as String?) ?? '',
+            name: name is String && !E2e.isSealed(name) ? name : '',
             rows: stats[id]?.$1 ?? 0,
             lastChange: stats[id]?.$2,
             deleted: data?['deleted_at'] != null,
+            encrypted: isEncrypted(id),
           );
         }(),
     ];
@@ -499,6 +580,7 @@ class Store {
   void deleteJar(String jarId) => transaction(() {
         db.execute('DELETE FROM members WHERE jar_id = ?', [jarId]);
         db.execute('DELETE FROM rows WHERE scope = ?', [Scope.jar(jarId)]);
+        db.execute('DELETE FROM jar_keys WHERE jar_id = ?', [jarId]);
         db.execute('UPDATE invites SET cancelled_at = ? WHERE jar_id = ? AND used_at IS NULL AND cancelled_at IS NULL', [_now(), jarId]);
       });
 
@@ -527,12 +609,14 @@ class Store {
       for (final jar in impact.soloOwned) {
         db.execute('DELETE FROM members WHERE jar_id = ?', [jar]);
         db.execute('DELETE FROM rows WHERE scope = ?', [Scope.jar(jar)]);
+        db.execute('DELETE FROM jar_keys WHERE jar_id = ?', [jar]);
       }
       db.execute('DELETE FROM members WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM rows WHERE scope = ?', [Scope.user(userId)]);
       db.execute('DELETE FROM devices WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM client_logs WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM client_perf WHERE user_id = ?', [userId]);
+      db.execute('DELETE FROM user_keys WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM admin_sessions WHERE user_id = ?', [userId]);
       db.execute('DELETE FROM users WHERE id = ?', [userId]);
     });

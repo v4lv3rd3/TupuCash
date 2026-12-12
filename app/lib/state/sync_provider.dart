@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:tupucash_core/tupucash_core.dart' show E2e;
 
 import '../core/debug_log.dart';
 import '../core/perf.dart';
@@ -13,8 +14,10 @@ import '../data/backup.dart';
 import '../sync/background.dart';
 import '../sync/error_report.dart';
 export '../sync/error_report.dart' show sendLogsPref, logsSentPref;
+import '../sync/e2e_keyring.dart';
 import '../sync/sync_api.dart';
 import '../sync/sync_db.dart';
+import '../platform/kdf.dart';
 import '../platform/session_store.dart';
 import '../platform/web_entry.dart';
 import '../sync/sync_engine.dart';
@@ -90,16 +93,130 @@ Future<SyncSession?> _loadSession() async {
 
 Future<void> _saveSession(SyncSession s) => syncSessionStore.write(jsonEncode(s.toJson()));
 
+/// Dónde se guardan las claves del cifrado de extremo a extremo (fuera de la base). Se puede cambiar en los tests.
+SessionStore syncE2eStore = platformE2eStore();
+
+/// Cómo está el cifrado de extremo a extremo en este dispositivo (para la interfaz).
+typedef E2eStatus = ({bool available, E2eLock lock, Set<String> encrypted, bool hasRecovery, bool encryptNew, bool asked, bool hasAccount, Set<String> tampered});
+
+class E2eStatusNotifier extends Notifier<E2eStatus> {
+  @override
+  E2eStatus build() =>
+      (available: false, lock: E2eLock.none, encrypted: const {}, hasRecovery: false, encryptNew: true, asked: false, hasAccount: false, tampered: const {});
+  void set(E2eStatus s) => state = s;
+}
+
+final e2eStatusProvider = NotifierProvider<E2eStatusNotifier, E2eStatus>(E2eStatusNotifier.new);
+
 class SyncController extends Notifier<SyncStatus> {
   Timer? _periodic, _debounce;
   StreamSubscription<void>? _changes;
   Future<SyncReport?>? _current;
   bool _again = false;
 
+  /// Las claves de las huchas cifradas de este dispositivo.
+  final E2eKeyring keyring = E2eKeyring(syncE2eStore);
+
   @override
   SyncStatus build() {
     ref.onDispose(_stop);
     return const SyncStatus();
+  }
+
+  void _publishE2e() {
+    final k = keyring;
+    ref.read(e2eStatusProvider.notifier).set((
+      available: k.available,
+      lock: k.state,
+      encrypted: {...k.jars.keys, ...k.locked},
+      hasRecovery: k.hasRecovery,
+      encryptNew: k.encryptNew,
+      asked: k.asked,
+      hasAccount: k.account != null,
+      tampered: {...k.tampered},
+    ));
+    if (k.tampered.isNotEmpty) DebugLog.add('sync', 'ERROR huchas cifradas sin su clave en el servidor (se siguen cifrando): ${k.tampered.length}');
+  }
+
+  Future<SyncApi> _api() async {
+    final session = state.session;
+    if (session == null) throw const SyncError(0, 'not_connected');
+    final api = (await session.reachableApi()).api;
+    await api.negotiate();
+    return api;
+  }
+
+  /// Lo que hay que mandar al servidor para confirmar la contraseña (2 pasos, etc.): la clave de entrar sacada de ella.
+  /// De paso, si las huchas cifradas estaban cerradas aquí, se abren.
+  Future<Credential> credentialFor(String password) async {
+    final api = await _api();
+    final cred = await Credential.derive(api, state.session!.username, password, masterKey);
+    if (cred.master != null && keyring.account == null && api.e2e) {
+      try {
+        await keyring.unlock(api, state.session!.userId, cred.master!);
+        _publishE2e();
+      } catch (_) {}
+    }
+    return cred;
+  }
+
+  /// Abrir las huchas cifradas con la contraseña (comprobada antes con el servidor). false: no vale o no las abre.
+  Future<bool> unlockWithPassword(String password) async {
+    final api = await _api();
+    final cred = await Credential.derive(api, state.session!.username, password, masterKey);
+    await api.call('POST', '/api/auth/verify', cred.body);
+    final ok = cred.master != null && await keyring.unlock(api, state.session!.userId, cred.master!);
+    _publishE2e();
+    if (ok) syncNow();
+    return ok;
+  }
+
+  /// Con la clave de recuperación (y la contraseña de ahora, para volver a guardarla con ella).
+  Future<bool> recover(String recoveryText, String password) async {
+    final rec = E2e.recoveryFromText(recoveryText);
+    if (rec == null) return false;
+    final api = await _api();
+    final cred = await Credential.derive(api, state.session!.username, password, masterKey);
+    await api.call('POST', '/api/auth/verify', cred.body);
+    final ok = cred.master != null && await keyring.recover(api, state.session!.userId, rec, cred.master!);
+    _publishE2e();
+    if (ok) syncNow();
+    return ok;
+  }
+
+  /// Una clave de recuperación nueva (la anterior deja de valer): su texto, para enseñarlo una vez.
+  Future<String> newRecovery() async {
+    final text = await keyring.newRecovery(await _api(), state.session!.userId);
+    _publishE2e();
+    return text;
+  }
+
+  /// Cifrar (o dejar de cifrar) una hucha: se vuelve a subir entera.
+  Future<void> setJarEncrypted(String jarId, bool on) async {
+    final api = await _api();
+    on ? await keyring.encryptJar(api, jarId) : await keyring.decryptJar(api, jarId);
+    _publishE2e();
+    await syncNow();
+  }
+
+  /// Las huchas que ya están en el servidor (las que se ofrecen cifrar; las nuevas se cifran solas al subir).
+  Future<Set<String>> syncedJarIds() => _sdb.syncedJarIds();
+
+  Future<void> setE2eFlags({bool? encryptNew, bool? asked}) async {
+    await keyring.setFlags(await _api(), encryptNew: encryptNew, asked: asked);
+    _publishE2e();
+  }
+
+  /// Las huchas nuevas (aún sin subir) se cifran antes de subirlas, si la cuenta lo tiene puesto.
+  Future<void> _encryptNewJars(SyncApi api, String? practice) async {
+    // Solo cuando la cuenta ya tiene clave de recuperación (la primera vez se cifra desde el aviso, que la enseña).
+    if (!api.e2e || keyring.account == null || !keyring.encryptNew || !keyring.hasRecovery) return;
+    for (final jar in await _sdb.queuedJars()) {
+      if (jar == practice || keyring.isEncrypted(jar) || keyring.retired.containsKey(jar)) continue;
+      if ((await _sdb.shadows('jars', [jar])).isNotEmpty) continue; // ya está en el servidor
+      await keyring.encryptJar(api, jar);
+      DebugLog.add('sync', 'hucha nueva cifrada');
+    }
   }
 
   SyncDb get _sdb => SyncDb(ref.read(repositoryProvider).db);
@@ -116,6 +233,7 @@ class SyncController extends Notifier<SyncStatus> {
       await scheduleBackgroundSync(BgSync.off).catchError((Object _) {});
       return;
     }
+    await keyring.load();
     await markAppActive(true);
     // Cliente web recién entrado: lo de este navegador es lo del servidor (lo que hubiera aquí sin sincronizar, la
     // hucha vacía que se crea al abrir por primera vez, se quita tras la primera bajada).
@@ -129,6 +247,17 @@ class SyncController extends Notifier<SyncStatus> {
         session: session, background: bg, lastSync: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last), pending: await _sdb.pendingCount());
     await scheduleBackgroundSync(bg).catchError((Object _) {});
     _watch();
+    // Cliente web recién entrado: con la contraseña de la página de entrada se abren las huchas cifradas (sin pedirla
+    // otra vez). La clave queda guardada en este navegador.
+    // Antes de la primera vuelta, para que la hucha cifrada se baje ya abierta.
+    final pw = takeSignInPassword();
+    if (pw != null && keyring.account == null) {
+      try {
+        if (await unlockWithPassword(pw)) return; // (ya sincroniza)
+      } catch (e, st) {
+        DebugLog.error('sync', e, st, 'abrir las claves al entrar');
+      }
+    }
     syncNow();
   }
 
@@ -227,13 +356,23 @@ class SyncController extends Notifier<SyncStatus> {
         }
       }
       state = state.copyWith(activeUrl: url);
-      final engine = SyncEngine(_sdb, api,
-          userId: session.userId, node: session.node, practiceJar: practice == null || practice.isEmpty ? null : practice);
+      // Cifrado de extremo a extremo: el protocolo del servidor, las claves (por si otro dispositivo cifró algo) y las
+      // huchas nuevas, cifradas antes de subirlas.
+      await api.negotiate();
+      final practiceJar = practice == null || practice.isEmpty ? null : practice;
+      await keyring.refresh(api, session.userId);
+      await _encryptNewJars(api, practiceJar);
+      _publishE2e();
+      final engine = SyncEngine(_sdb, api, userId: session.userId, node: session.node, practiceJar: practiceJar, keys: keyring);
       final rep = await engine.run(progress: (phase, done) => state = state.copyWith(running: true, phase: phase, done: done));
+      if (rep.needsKeys) _again = true; // otro dispositivo acaba de cifrar una hucha: otra vuelta con sus claves
       // «Usar lo del servidor»: tras la primera vuelta completa, fuera lo local que el servidor no tiene.
       if (await _sdb.meta('replaceLocal') == '1') {
         await _sdb.dropUnsynced();
         await _sdb.setMeta('replaceLocal', '0');
+        // La cuenta aún no tenía ninguna hucha en el servidor: la app siempre necesita una (se sube en la siguiente).
+        // (Consulta directa: en el navegador la lista que se mira aún puede no haberse enterado del borrado.)
+        await ref.read(repositoryProvider).ensureDefaultJar(prefs['locale'] == 'en' ? 'en' : 'es');
         _sdb.notifyAll();
         rep.tables.add('jars');
       }
@@ -279,7 +418,8 @@ class SyncController extends Notifier<SyncStatus> {
   }
 
   /// Tras iniciar sesión: guarda la sesión, prepara la base de datos y hace la primera sincronización.
-  Future<SyncReport?> connect(SyncSession session, FirstSync mode) async {
+  /// [master]: la clave maestra sacada de la contraseña al entrar (abre, o crea, la clave de la cuenta).
+  Future<SyncReport?> connect(SyncSession session, FirstSync mode, {Uint8List? master}) async {
     final sdb = _sdb;
     await sdb.uninstall(); // restos de otra sesión
     await sdb.install();
@@ -293,6 +433,16 @@ class SyncController extends Notifier<SyncStatus> {
       await sdb.setMeta('replaceLocal', '1');
     }
     await _saveSession(session);
+    await keyring.clear();
+    if (master != null) {
+      try {
+        final api = session.api();
+        await api.negotiate();
+        await keyring.unlock(api, session.userId, master);
+      } catch (e, st) {
+        DebugLog.error('sync', e, st, 'abrir las claves');
+      }
+    }
     DebugLog.add('sync', 'd=${session.node} conectado (${mode == FirstSync.upload ? 'subir lo de aquí' : 'usar lo del servidor'})');
     state = SyncStatus(session: session, running: true, phase: 'pull', background: state.background);
     final rep = await syncNow();
@@ -347,6 +497,8 @@ class SyncController extends Notifier<SyncStatus> {
       } catch (_) {}
     }
     await syncSessionStore.delete();
+    await keyring.clear();
+    _publishE2e();
     // En el navegador, cerrar sesión es no dejar nada: se borran sus datos y se vuelve a la entrada.
     if (kIsWeb) return webSignOut(() => ref.read(repositoryProvider).db.close());
     DebugLog.add('sync', 'd=${session?.node ?? '-'} desconectado');

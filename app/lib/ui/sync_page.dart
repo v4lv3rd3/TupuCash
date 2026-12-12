@@ -8,6 +8,8 @@ import '../l10n/sync_strings.dart';
 import '../state/providers.dart';
 import '../state/sync_provider.dart';
 import '../sync/background.dart';
+import '../platform/kdf.dart';
+import '../sync/e2e_keyring.dart';
 import '../sync/sync_api.dart';
 import '../sync/sync_engine.dart';
 import 'debug_log_ui.dart';
@@ -509,20 +511,23 @@ class _ConnectState extends ConsumerState<_Connect> {
     });
     try {
       final api = SyncApi(p.base, pin: pin);
+      await api.negotiate();
       final name = await deviceName();
       final user = _user.text.trim();
+      // La contraseña no sale de aquí: se saca de ella la clave de entrar (y la que abre las huchas cifradas).
+      final cred = await Credential.derive(api, user, _pass.text, masterKey);
       Map<String, dynamic> r;
       if (p.needsSetup) {
-        r = await api.setup(user, _pass.text, name);
+        r = await api.setup(user, cred.body, name);
       } else if (register) {
-        r = await api.register(user, _pass.text, name, invite: _invite.text.trim());
+        r = await api.register(user, cred.body, name, invite: _invite.text.trim());
       } else {
         // Con verificación en dos pasos, el servidor pide el código: se pregunta (otra vez si no vale).
         String? otp;
         String? otpError;
         while (true) {
           try {
-            r = await api.login(user, _pass.text, name, otp: otp);
+            r = await api.login(user, cred.body, name, otp: otp);
             break;
           } on SyncError catch (e) {
             if (e.code != 'otp_required' && e.code != 'bad_otp') rethrow;
@@ -552,7 +557,7 @@ class _ConnectState extends ConsumerState<_Connect> {
       }
       if (!mounted) return;
       setState(() => step = _Step.working);
-      final rep = await ctrl.connect(session, mode);
+      final rep = await ctrl.connect(session, mode, master: cred.master);
       if (mounted && rep != null) ScaffoldMessenger.of(context).showSnackBar(notice(s.syncDone, kind: NoticeKind.success));
       // A un administrador sin verificación en dos pasos se le ofrece activarla (puede decir «ahora no»).
       if (rep != null) {

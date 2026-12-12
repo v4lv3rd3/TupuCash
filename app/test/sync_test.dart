@@ -34,9 +34,9 @@ class FlakyApi extends SyncApi {
 
   @override
   Future<({List<SyncChange> changes, Map<String, int> cursors, bool more, String? epoch, List<String>? scopes})> pull(Map<String, int> cursors,
-      {int limit = 1000}) {
+      {int limit = 1000, Set<String> skip = const {}}) {
     _maybeFail('pull');
-    return super.pull(cursors, limit: limit);
+    return super.pull(cursors, limit: limit, skip: skip);
   }
 }
 
@@ -90,7 +90,7 @@ void main() {
     final probe = await SyncApi.probe(base);
     expect(probe.fingerprint, server.fingerprint, reason: 'la app ve la misma huella que enseña el servidor');
     final api = SyncApi(base, pin: probe.fingerprint);
-    final r = setup ? await api.setup('ana', 'contraseña1', 'test') : await api.login('ana', 'contraseña1', 'test');
+    final r = setup ? await api.setup('ana', {'password': 'contraseña1'}, 'test') : await api.login('ana', {'password': 'contraseña1'}, 'test');
     d.session = SyncSession.fromLogin(base, probe.fingerprint, r, serverId: probe.serverId);
     await d.sdb.install();
     return d;
@@ -483,7 +483,7 @@ void main() {
     // Otro usuario del mismo servidor: no recibe nada.
     server.store.addUser(srv.newId(), 'luis', const srv.PasswordHasher(memoryKiB: 64, iterations: 1).hash('contraseña2'));
     final api = SyncApi(base, pin: server.fingerprint);
-    final r = await api.login('luis', 'contraseña2', 'test');
+    final r = await api.login('luis', {'password': 'contraseña2'}, 'test');
     final page = await api.withToken(r['token'] as String).pull({});
     expect(page.changes, isEmpty);
   });
@@ -550,7 +550,7 @@ void main() {
     final l = Device();
     final suya = await l.repo.ensureDefaultJar('es');
     final probe = await SyncApi.probe(base);
-    final r = await SyncApi(base, pin: probe.fingerprint).login('luis', 'contraseña2', 'test');
+    final r = await SyncApi(base, pin: probe.fingerprint).login('luis', {'password': 'contraseña2'}, 'test');
     l.session = SyncSession.fromLogin(base, probe.fingerprint, r, serverId: probe.serverId);
     await l.sdb.install();
     await l.sdb.enqueueAll();
@@ -628,7 +628,7 @@ void main() {
     final l = Device();
     await l.repo.ensureDefaultJar('es');
     final probe = await SyncApi.probe(base);
-    final r = await SyncApi(base, pin: probe.fingerprint).login('luis', 'contraseña2', 'test');
+    final r = await SyncApi(base, pin: probe.fingerprint).login('luis', {'password': 'contraseña2'}, 'test');
     l.session = SyncSession.fromLogin(base, probe.fingerprint, r, serverId: probe.serverId);
     await l.sdb.install();
     await l.sdb.enqueueAll();

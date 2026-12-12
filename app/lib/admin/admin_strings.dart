@@ -139,6 +139,13 @@ class AdminS {
   String get viewer => _('Solo lectura', 'Read only');
   String role(String r) => switch (r) { 'owner' => owner, 'viewer' => viewer, _ => editor };
   String get noName => _('(sin nombre)', '(no name)');
+  String get encryptedJar => _('Hucha cifrada', 'Encrypted jar');
+  String get encryptedBadge => _('Cifrada', 'Encrypted');
+  String get resetPasswordE2e => _(
+      'Tiene huchas cifradas: con la contraseña nueva no se abrirán solas. Las abrirá desde un dispositivo donde ya las '
+          'tenga abiertas o con su clave de recuperación. Nadie más (tampoco tú) puede abrirlas.',
+      'They have encrypted jars: the new password will not open them by itself. They will open them from a device where '
+          'they are already open, or with their recovery key. Nobody else (not you either) can open them.');
   String get deletedInApp => _('Borrada en la app', 'Deleted in the app');
   String lastChange(String when) => _('Último cambio: $when', 'Last change: $when');
   String get members => _('Miembros', 'Members');

@@ -7,6 +7,8 @@ import '../core/debug_log.dart';
 import '../data/db.dart';
 import 'sync_api.dart';
 import 'sync_db.dart';
+import '../platform/session_store_io.dart';
+import 'e2e_keyring.dart';
 import 'sync_engine.dart';
 import '../platform/info.dart';
 
@@ -91,9 +93,18 @@ Future<bool> _backgroundSync(Directory dir) async {
       final sw = Stopwatch()..start();
       stage = 'conectar';
       final (:api, url: _) = await session.reachableApi();
+      // Las claves de las huchas cifradas (las mismas que usa la app).
+      stage = 'claves';
+      await api.negotiate();
+      final keys = E2eKeyring(FileSessionStore(() async => File('${dir.path}/e2e_keys.json')));
+      await keys.load();
+      await keys.refresh(api, session.userId);
       stage = 'sincronizar';
       final rep = await SyncEngine(sdb, api,
-              userId: session.userId, node: session.node, practiceJar: practice == null || practice.isEmpty ? null : practice)
+              userId: session.userId,
+              node: session.node,
+              practiceJar: practice == null || practice.isEmpty ? null : practice,
+              keys: keys)
           .run();
       DebugLog.add('fondo', 'd=${session.node} bajadas ${rep.pulled} · subidas ${rep.pushed} · rechazadas ${rep.rejected} · '
           'pendientes ${await sdb.pendingCount()} · ${sw.elapsedMilliseconds} ms');

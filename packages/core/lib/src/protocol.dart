@@ -1,7 +1,11 @@
 import 'merge.dart';
 
 /// Versión del protocolo de sincronización. El servidor rechaza clientes con una versión que ya no entiende.
-const syncProtocolVersion = 1;
+const syncProtocolVersion = 2;
+
+/// La más antigua que el servidor sigue atendiendo. La 1 no sabe de huchas cifradas: si la cuenta tiene alguna, se le
+/// pide que se actualice (sin perder lo que tenga pendiente).
+const minSyncProtocolVersion = 1;
 
 /// Alcance de una fila: una hucha (la ven todos sus miembros) o un usuario (solo sus dispositivos).
 abstract final class Scope {

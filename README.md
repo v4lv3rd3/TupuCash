@@ -15,11 +15,11 @@ Tus datos se guardan en tu móvil, no en la nube de nadie.</p>
 
 | Parte | Estado |
 |---|---|
-| **App Android** | ✅ Disponible (0.9.22) |
-| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.22) · [cómo montarlo](server/README.md) |
-| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.22) |
-| **Panel de administración** web del servidor | ✅ Disponible (0.9.22) |
-| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.22) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
+| **App Android** | ✅ Disponible (0.9.23) |
+| **Servidor autoalojable**: tus huchas en todos tus dispositivos | ✅ Disponible (0.9.23) · [cómo montarlo](server/README.md) |
+| **Compartir una hucha** con otras personas (propietario, editor o solo lectura) | ✅ Disponible (0.9.23) |
+| **Panel de administración** web del servidor | ✅ Disponible (0.9.23) |
+| **Cliente web** (ordenador e iPhone, en el propio servidor) | ✅ Disponible (0.9.23) · [cómo usarlo](server/README.md#cliente-web-ordenador-e-iphone) |
 
 La app funciona sola, sin servidor y sin registrarse. Si quieres tus datos en varios dispositivos, monta el servidor en
 tu propia máquina (un programa sin dependencias o Docker) y conecta la app en *Más → Sincronizar*.
@@ -178,10 +178,11 @@ tener lo crítico migrado en 2030. TupuCash la hace por fases; esta tabla dice, 
 | Conexión con el servidor: certificado | ECDSA P-256 | No, pero solo importa en el momento de conectar (no se puede «grabar ahora y romper después») | Cuando los navegadores admitan certificados postcuánticos |
 | Firma de las versiones | Doble: ECDSA P-256 + ML-DSA-65 | **Sí**: para colar una versión hay que romper las dos | Hecho (0.9.22) |
 | Instalar la APK como actualización | Firma de Android de la APK | No (depende de Android) | Cuando Android lo admita |
-| Datos de las huchas en el servidor | Sin cifrar (quien administra el servidor puede leerlos) | — | **Cifrado de extremo a extremo** por hucha (activado por defecto, se puede quitar): XChaCha20-Poly1305 / AES-256 (resisten), claves que salen de tu contraseña con Argon2id y, en las huchas compartidas, la clave de la hucha envuelta para cada miembro con X25519 + ML-KEM-768 |
+| Datos de las huchas personales en el servidor | **Cifrado de extremo a extremo** (0.9.23): AES-256-GCM campo a campo, claves de Argon2id y HKDF-SHA256 | **Sí** (solo criptografía simétrica: AES-256 y Argon2id resisten) | Hecho (ver abajo) |
+| Datos de las huchas compartidas en el servidor | Sin cifrar (quien administra el servidor puede leerlos) | — | Fase 4: la clave de la hucha envuelta para cada miembro con X25519 + ML-KEM-768 |
 
 Fases: 1) verificación en dos pasos y esta tabla (0.9.19); 2) firma doble de las versiones y TLS postcuántico (0.9.22);
-3) cifrado de extremo a extremo de las huchas personales; 4) de las huchas compartidas.
+3) cifrado de extremo a extremo de las huchas personales (0.9.23); 4) de las huchas compartidas.
 
 Cómo quedó la fase 2:
 
@@ -195,6 +196,32 @@ Cómo quedó la fase 2:
   manipuladas) y firmas hechas con OpenSSL. Y como la firma ECDSA sigue siendo obligatoria, aunque esa comprobación
   tuviera un fallo, la seguridad nunca bajaría de la de antes. Con el cifrado de extremo a extremo, el servidor (y sus copias)
 solo guarda datos cifrados: ve cuántas filas hay, de qué tabla y cuándo cambian, pero no qué dicen.
+
+### Cifrado de extremo a extremo
+
+Con servidor, cada hucha personal se cifra **en tu dispositivo** antes de subir (Ajustes → Seguridad → Cifrado de
+extremo a extremo; la app lo ofrece una vez y las huchas nuevas se cifran solas). Quien administra el servidor, o quien
+tenga su base de datos o sus copias, ve cuántas filas hay, de qué tipo y cuándo cambian, pero no qué dicen: ni
+nombres, ni importes, ni notas.
+
+- **La contraseña no sale de la app de Android.** De ella salen, con Argon2id y la sal de tu cuenta, una clave para
+  entrar (lo único que recibe el servidor) y otra que abre tus huchas. Las cuentas de antes se pasan solas la primera
+  vez que entras.
+- **Claves:** cada hucha tiene la suya (al azar), envuelta con la de tu cuenta, que a su vez va envuelta con tu
+  contraseña y con una **clave de recuperación** que se enseña una vez. Cada campo va con AES-256-GCM y atado a su sitio
+  (hucha, tabla, fila, columna). Solo van en claro el identificador, la hucha a la que pertenece y si está borrada.
+- **Si se olvida la contraseña** (o un administrador la cambia): se abren con un dispositivo que ya las tenga abiertas
+  o con la clave de recuperación. Sin ninguna de las dos, no hay forma: ni el administrador puede.
+- **Dejar de cifrar** una hucha deja una marca firmada con la clave de tu cuenta. Si la clave de una hucha desaparece
+  del servidor sin esa marca, tus dispositivos siguen cifrando y lo avisan: el servidor no puede hacer que vuelvan a
+  subir los datos a la vista.
+- **Límites, sin adornos:** el cliente web y el panel los sirve el propio servidor, así que ahí hay que fiarse de él
+  (entran con la contraseña). La primera vez que una cuenta de antes entra desde la app, la contraseña viaja una vez
+  más (para pasarla a la clave). Un servidor malintencionado no puede leer las huchas cifradas, pero sí podría borrar
+  filas o meter alguna sin cifrar. Las copias que el servidor hizo antes de cifrar siguen sin cifrar hasta que caducan.
+  Las apps anteriores a la 0.9.23 tienen que actualizarse para sincronizar si hay huchas cifradas (no pierden nada).
+- Las piezas (Argon2id, HKDF, AES-256-GCM) son de pointycastle y se comprueban contra las implementaciones de
+  referencia (OpenSSL y el código de los autores de Argon2) en las pruebas.
 
 ## Compilar
 
