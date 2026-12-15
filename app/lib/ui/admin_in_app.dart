@@ -11,7 +11,8 @@ import 'guide.dart' show appLocked;
 
 /// El panel de administración dentro de la app (Android): las mismas pantallas que en el navegador, hablando con el
 /// puerto del panel con el certificado que la app ya confirmó. Hay que entrar (contraseña y, si la tiene, el código de
-/// la verificación en dos pasos), como en el navegador. «Cliente» (o atrás) vuelve a la app.
+/// la verificación en dos pasos), como en el navegador. «Cliente» vuelve a la app; «atrás» se queda en el panel (cierra
+/// lo de encima o vuelve a la sección anterior) salvo en la pantalla de entrar.
 class AdminInAppPage extends ConsumerStatefulWidget {
   final String url;
   const AdminInAppPage({super.key, required this.url});
@@ -71,6 +72,7 @@ class KeptAdminSession {
 
 class _AdminInAppPageState extends ConsumerState<AdminInAppPage> {
   late final AdminClient client;
+  final _admin = GlobalKey<AdminAppState>();
 
   @override
   void initState() {
@@ -86,9 +88,20 @@ class _AdminInAppPageState extends ConsumerState<AdminInAppPage> {
   }
 
   @override
-  Widget build(BuildContext context) => AdminApp(
-        client: client,
-        username: ref.read(syncProvider).session?.username,
-        onClient: () => Navigator.of(context).maybePop(),
+  Widget build(BuildContext context) => PopScope(
+        // «Atrás» llega antes a la app que al panel: no se cierra la página, se le pasa al panel (ver AdminAppState.back).
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) return;
+          final nav = Navigator.of(context);
+          final handled = await _admin.currentState?.back() ?? false;
+          if (!handled && mounted) nav.pop();
+        },
+        child: AdminApp(
+          key: _admin,
+          client: client,
+          username: ref.read(syncProvider).session?.username,
+          onClient: () => Navigator.of(context).pop(),
+        ),
       );
 }

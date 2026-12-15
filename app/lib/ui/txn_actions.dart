@@ -23,8 +23,13 @@ String _label(S s, TxnView v) => v.txn.note.isNotEmpty
         'transfer' => s.transfer,
         'adjustment' => s.adjustment,
         'opening' => s.opening,
+        'trade' => v.lines.any((l) => l.assetId != null && l.amountMinor < 0) ? s.tradeSell : s.tradeBuy,
         _ => v.category?.name ?? '',
       };
+
+/// Importe para enseñar en avisos: en una compra o venta de cartera, lo comprado (para la cuenta suma 0).
+int _shownMinor(TxnView v) =>
+    v.txn.kind == 'trade' ? (v.lines.where((l) => l.assetId != null).firstOrNull?.amountMinor.abs() ?? 0) : v.displayMinor;
 
 bool canDuplicate(TxnView v) => const {'expense', 'income', 'transfer'}.contains(v.txn.kind);
 
@@ -73,7 +78,7 @@ int _pow10(int n) => [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000
 Future<bool> deleteTxnConfirmed(BuildContext context, WidgetRef ref, TxnView v) async {
   final s = context.s;
   final locale = Localizations.localeOf(context).languageCode;
-  final what = '${_label(s, v)} · ${Money.format(v.displayMinor, v.currency, locale: locale)}';
+  final what = '${_label(s, v)} · ${Money.format(_shownMinor(v), v.currency, locale: locale)}';
 
   Future<bool> ask(String title, String? body, String confirm, {bool danger = false}) async =>
       await showDialog<bool>(

@@ -158,6 +158,31 @@ class Investments {
   }
 
   /// Días entre que llega el dinero y se invierte (0 = el mismo día).
+  /// Cuenta asociada de [accountId] (la de efectivo del bróker): de ahí sale «Invertir ahora» por defecto. Null: ninguna.
+  Future<void> setCashAccount(String accountId, String? cashAccountId) =>
+      (db.update(db.accounts)..where((a) => a.id.equals(accountId)))
+          .write(AccountsCompanion(cashAccountId: Value(cashAccountId == accountId ? null : cashAccountId), updatedAt: Value(nowMs())));
+
+  /// Meter dinero una vez (una inversión puntual): una transferencia normal de [fromAccountId] a [accountId] en [date],
+  /// como las de una aportación programada. Si la cuenta aún no tiene cuenta asociada, se queda esta. Luego se
+  /// completan las participaciones (con el precio de ese día, o más tarde si aún no está publicado).
+  Future<String> investNow(String accountId, {required String fromAccountId, required int amountMinor, required String date, String note = ''}) async {
+    final acc = await (db.select(db.accounts)..where((a) => a.id.equals(accountId))).getSingle();
+    final from = await (db.select(db.accounts)..where((a) => a.id.equals(fromAccountId))).getSingleOrNull();
+    // Solo desde otra cuenta viva de la misma hucha y en la misma moneda (sin cambio de divisa).
+    if (from == null || from.deletedAt != null || from.id == acc.id || from.jarId != acc.jarId || from.currency != acc.currency) {
+      throw ArgumentError('cuenta de origen no válida');
+    }
+    // Antes de empezar a seguir las participaciones ya están contadas: esa inversión no se compraría nunca.
+    if (acc.unitsSince != null && date.compareTo(acc.unitsSince!) <= 0) throw ArgumentError('fecha anterior al seguimiento');
+    final id = await repo.addTransfer(
+        jarId: acc.jarId, fromAccountId: fromAccountId, toAccountId: accountId, amountMinor: amountMinor, currency: acc.currency, date: date, note: note);
+    if (acc.cashAccountId == null) await setCashAccount(accountId, fromAccountId);
+    final fresh = await (db.select(db.accounts)..where((a) => a.id.equals(accountId))).getSingle();
+    await refresh(fresh).catchError((Object _) => true);
+    return id;
+  }
+
   Future<void> setInvestDelay(String accountId, int days) async {
     await (db.update(db.accounts)..where((a) => a.id.equals(accountId)))
         .write(AccountsCompanion(investDelayDays: Value(days.clamp(0, 60)), updatedAt: Value(nowMs())));
@@ -802,6 +827,19 @@ class Investments {
     }
   }
 
+  /// Lo pagado en compras de [assetId] hasta [upTo] que aún no tienen participaciones (esperan el precio de su día).
+  Future<int> _pendingTradeCost(String accountId, String assetId, String upTo) async {
+    final r = await db.customSelect(
+      '''
+      SELECT COALESCE(SUM(l.amount_minor), 0) AS v FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
+      WHERE l.account_id = ? AND l.asset_id = ? AND l.quantity_minor IS NULL AND t.kind = 'trade' AND t.status = 'paid'
+        AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND t.date <= ?
+      ''',
+      variables: [Variable.withString(accountId), Variable.withString(assetId), Variable.withString(upTo)],
+    ).getSingle();
+    return r.read<int>('v');
+  }
+
   /// Unidades de las compras que aún no las tienen, al precio de su fecha (o el siguiente publicado).
   Future<void> _fillTradeUnits(Account acc) async {
     final rows = await db.customSelect(
@@ -848,13 +886,13 @@ class Investments {
         final cost = await db.customSelect(
           '''
           SELECT COALESCE(SUM(l.amount_minor), 0) AS v FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
-          WHERE l.account_id = ? AND l.asset_id = ? AND t.kind = 'trade' AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND t.date <= ?
+          WHERE l.account_id = ? AND l.asset_id = ? AND t.kind = 'trade' AND t.status = 'paid' AND t.deleted_at IS NULL AND l.deleted_at IS NULL AND t.date <= ?
           ''',
           variables: [Variable.withString(acc.id), Variable.withString(p.assetId), Variable.withString(date)],
         ).getSingle();
         value += cost.read<int>('v');
       } else {
-        value += (units / _pow10(asset.scale) * price * 100).round();
+        value += (units / _pow10(asset.scale) * price * 100).round() + await _pendingTradeCost(acc.id, p.assetId, date);
       }
     }
     final balance = await _balanceExcluding(acc.id, date, txnId);
@@ -919,7 +957,11 @@ class Investments {
         ''',
         variables: [Variable.withString(accountId), Variable.withString(p.assetId)],
       ).getSingle()).read<int>('v');
-      out.add(PositionInfo(p, asset, units, price?.$2, price?.$1, price == null ? cost : (units * price.$2 * 100).round(), cost));
+      // Las compras que aún no tienen participaciones (el fondo publica el precio de hoy mañana) cuentan por lo que
+      // costaron: si no, el valor no las incluiría y la ganancia bajaría lo comprado hasta que llegue el precio.
+      final pending = price == null ? 0 : await _pendingTradeCost(accountId, p.assetId, today);
+      out.add(PositionInfo(p, asset, units, price?.$2, price?.$1, price == null ? cost : (units * price.$2 * 100).round() + pending, cost,
+          pendingMinor: pending));
     }
     return PortfolioInfo(out, await _cashOf(accountId, today));
   }
@@ -933,7 +975,9 @@ class PositionInfo {
   final String? priceDate;
   final int valueMinor;
   final int costMinor;
-  const PositionInfo(this.position, this.asset, this.units, this.price, this.priceDate, this.valueMinor, this.costMinor);
+  /// Compras que aún esperan su precio (ya incluidas en [valueMinor] por lo que costaron).
+  final int pendingMinor;
+  const PositionInfo(this.position, this.asset, this.units, this.price, this.priceDate, this.valueMinor, this.costMinor, {this.pendingMinor = 0});
   int get gainMinor => valueMinor - costMinor;
 }
 

@@ -241,6 +241,38 @@ class ContributionsPanel extends ConsumerWidget {
     return Panel(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Meter dinero una vez (sin programar nada): una transferencia desde la cuenta asociada.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          child: Row(children: [
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(appPageRoute<void>(name: 'InvestNowPage', builder: (_) => InvestNowPage(fund: account))),
+              icon: const Icon(Icons.add_card_rounded, size: 18),
+              label: Text(s.investNow, style: T.tx(13, FontWeight.w700)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(s.investNowHint, style: T.tx(12, FontWeight.w500, T.textDim))),
+          ]),
+        ),
+        ListTile(
+          leading: Icon(Icons.account_balance_rounded, color: T.textDim),
+          title: Text(s.cashAccount, style: T.tx(14, FontWeight.w600, T.text)),
+          subtitle: Text(
+              account.cashAccountId == null || accName(account.cashAccountId!).isEmpty ? s.cashAccountNone : accName(account.cashAccountId!),
+              style: T.tx(12, FontWeight.w600, account.cashAccountId == null ? T.textDim : T.text)),
+          trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
+          onTap: () async {
+            final r = await showAccountPicker(context, ref,
+                title: s.cashAccount,
+                selected: account.cashAccountId,
+                noneLabel: s.noCashAccount,
+                noneSub: s.cashAccountHint,
+                include: (x) => x.id != account.id && x.currency == account.currency);
+            if (r == null) return;
+            await ref.read(investmentsProvider).setCashAccount(account.id, r.isEmpty ? null : r);
+          },
+        ),
+        const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Text(s.contributions, style: T.tx(15, FontWeight.w700, T.text)),
@@ -274,6 +306,104 @@ class ContributionsPanel extends ConsumerWidget {
             onTap: () => _delay(context, ref),
           ),
       ]),
+    );
+  }
+}
+
+/// Invertir una vez (sin programar): de qué cuenta (la asociada por defecto), cuánto y qué día se compra. Se apunta
+/// como una transferencia normal a la cuenta del fondo, igual que las de una aportación programada.
+class InvestNowPage extends ConsumerStatefulWidget {
+  final Account fund;
+  const InvestNowPage({super.key, required this.fund});
+
+  @override
+  ConsumerState<InvestNowPage> createState() => _InvestNowPageState();
+}
+
+class _InvestNowPageState extends ConsumerState<InvestNowPage> {
+  late String? fromId = widget.fund.cashAccountId;
+
+  /// Las cuentas de donde puede salir: otras, vivas y en la misma moneda.
+  bool _usable(Account x) => x.id != widget.fund.id && x.currency == widget.fund.currency && x.deletedAt == null;
+  final amount = TextEditingController();
+  DateTime date = DateTime.now();
+  bool saving = false;
+
+  @override
+  void dispose() {
+    amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final s = context.s;
+    final locale = Localizations.localeOf(context).languageCode;
+    final v = parseUserNumber(amount.text);
+    if (v == null || !v.isFinite || v <= 0 || v > 1e11 || fromId == null) return;
+    final cents = (v * 100).round();
+    setState(() => saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(investmentsProvider).investNow(widget.fund.id, fromAccountId: fromId!, amountMinor: cents, date: dateKey(date));
+    } catch (_) {
+      if (mounted) setState(() => saving = false);
+      messenger.showSnackBar(notice(s.investNowFailed, kind: NoticeKind.error));
+      return;
+    }
+    messenger.showSnackBar(notice(s.investNowDone(Money.format(cents, widget.fund.currency, locale: locale)), kind: NoticeKind.success));
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final v = parseUserNumber(amount.text);
+    final accounts = (ref.watch(accountsProvider).value ?? const []).map((b) => b.account);
+    // La asociada pudo borrarse (o cambiar de moneda): entonces hay que elegir otra.
+    if (fromId != null && accounts.isNotEmpty && !accounts.any((x) => x.id == fromId && _usable(x))) fromId = null;
+    final ok = v != null && v.isFinite && v > 0 && v <= 1e11 && fromId != null && !saving;
+    // Antes de empezar a seguir las participaciones ya están contadas: no se puede invertir en esos días.
+    final since = widget.fund.unitsSince == null ? null : addDays(parseDateKey(widget.fund.unitsSince!), 1);
+    return Scaffold(
+      appBar: AppBar(title: Text(s.investNow, style: T.tx(20, FontWeight.w800, T.text)), backgroundColor: T.bg),
+      body: MaxWidth(
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+          Text(widget.fund.name, style: T.tx(15, FontWeight.w700, T.textDim)),
+          const SizedBox(height: 12),
+          AccountPickerField(
+            label: s.fromAccountLabel,
+            value: fromId,
+            include: _usable,
+            onChanged: (id) => setState(() => fromId = id),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: amount,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: s.amount, suffixText: Currencies.symbolOf(widget.fund.currency)),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => ok ? _save() : null,
+          ),
+          const SizedBox(height: 12),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.event_rounded, color: T.textDim),
+            title: Text(s.investNowDate, style: T.tx(14, FontWeight.w600, T.text)),
+            subtitle: Text(s.dayLabel(date, DateTime.now(), withMonth: true), style: T.tx(13, FontWeight.w600, T.textDim)),
+            trailing: Icon(Icons.chevron_right_rounded, color: T.textFaint),
+            onTap: () async {
+              final now = DateTime.now();
+              final first = since ?? DateTime(now.year - 10);
+              final d = await showDatePicker(
+                  context: context, initialDate: date.isBefore(first) ? first : date, firstDate: first, lastDate: DateTime(now.year + 1));
+              if (d != null) setState(() => date = d);
+            },
+          ),
+          const SizedBox(height: 20),
+          SizedBox(height: 56, child: FilledButton(onPressed: ok ? _save : null, child: Text(s.save, style: T.tx(16, FontWeight.w800)))),
+        ]),
+      ),
     );
   }
 }
@@ -704,6 +834,8 @@ class _ContributionPageState extends ConsumerState<ContributionPage> {
     super.initState();
     delay.text = '${widget.fund.investDelayDays}';
     final b = widget.buy, f = widget.feeder;
+    // Nueva: la cuenta intermedia por defecto es la asociada del fondo (la de efectivo del bróker).
+    if (b == null) midId = widget.fund.cashAccountId;
     if (b != null) {
       amount.text = (b.amountMinor / 100).toString().replaceAll('.', ',').replaceAll(RegExp(r',0$'), '');
       businessDay = b.businessDay;
@@ -770,8 +902,10 @@ class _ContributionPageState extends ConsumerState<ContributionPage> {
     final cents = (minor * 100).round();
     final firstSend = _next(send, DateTime.now());
     final days = int.tryParse(arrival.text.trim());
+    if (viaOther && (_day(buyDay) == null || midId == null)) return;
     setState(() => saving = true);
-    // Cambiar de manera (directa ↔ a través de otra cuenta): se quita la de antes y se crea la nueva.
+    // Cambiar de manera (directa ↔ a través de otra cuenta): se quita la de antes y se crea la nueva (ya validada:
+    // si faltara algo, no se borraría la de antes sin crear la nueva).
     if (editing && viaOther != (widget.feeder != null)) {
       await _delete(repo);
     }
@@ -808,6 +942,8 @@ class _ContributionPageState extends ConsumerState<ContributionPage> {
       }
       await ref.read(investmentsProvider).setInvestDelay(widget.fund.id, int.tryParse(delay.text.trim()) ?? 0);
     }
+    // La cuenta de donde le llega el dinero al fondo pasa a ser su cuenta asociada, si aún no tenía.
+    if (widget.fund.cashAccountId == null) await ref.read(investmentsProvider).setCashAccount(widget.fund.id, viaOther ? midId : fromId);
     if (mounted) Navigator.pop(context);
   }
 

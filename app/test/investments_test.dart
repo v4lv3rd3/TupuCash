@@ -208,6 +208,59 @@ void main() {
     expect(await balance(cartera), before);
   });
 
+  test('compra sin precio todavía (el fondo lo publica al día siguiente): cuenta por lo que costó, no baja el valor', () async {
+    final cartera = await repo.createAccount(jarId: jar, name: 'MyInvestor', group: 'investment', currency: 'EUR', openingMinor: 50000, locale: 'es');
+    await db.customStatement("UPDATE transactions SET date = '2026-10-01' WHERE kind = 'opening'");
+    final quotes = await src.search('X');
+    final a = await inv.addPosition(accountId: cartera, name: '', isinOrSymbol: 'X', units: 2, quote: quotes.firstWhere((q) => q.currency == 'EUR'));
+    await inv.refresh(await acc(cartera), force: true);
+    var info = (await inv.portfolio(cartera))!;
+    final value = info.positions.first.valueMinor, gain = info.positions.first.gainMinor, total = await balance(cartera);
+    // El último precio es del 5/11: la compra del 6/11 aún no tiene participaciones.
+    await inv.buy(cartera, a, 25100, date: '2026-11-06');
+    info = (await inv.portfolio(cartera))!;
+    final p = info.positions.first;
+    expect(p.units, closeTo(2, 1e-9), reason: 'todavía sin las participaciones nuevas');
+    expect(p.pendingMinor, 25100);
+    expect(p.valueMinor, value + 25100, reason: 'lo comprado cuenta por lo que costó');
+    expect(p.gainMinor, gain, reason: 'la ganancia no baja lo comprado');
+    expect(await balance(cartera), total, reason: 'el total de la cartera no cambia al comprar');
+    expect(await balance(cartera), info.valueMinor);
+  });
+
+  test('invertir ahora: una transferencia desde la cuenta asociada, con sus participaciones; lo que sobra se queda ahí', () async {
+    final broker = await repo.createAccount(jarId: jar, name: 'MyInvestor', group: 'available', currency: 'EUR', openingMinor: 50000, locale: 'es');
+    await db.customStatement("UPDATE transactions SET date = '2026-10-01' WHERE kind = 'opening'");
+    await inv.setupFund(accountId: fund, name: 'S&P500', isinOrSymbol: 'X', units: 10, asOf: '2026-11-01');
+    await inv.setMinFraction((await inv.info(fund))!.asset.id, '0.1');
+    await inv.refresh(await acc(fund), force: true); // precios descargados, como en la app
+    expect((await acc(fund)).cashAccountId, isNull);
+    // Sin cuenta asociada: la de la primera inversión se queda como asociada.
+    await inv.investNow(fund, fromAccountId: broker, amountMinor: 30000, date: '2026-11-05');
+    expect((await acc(fund)).cashAccountId, broker);
+    final i = (await inv.info(fund))!;
+    expect(i.units, closeTo(12.7, 1e-9), reason: '300 € a 110 €: 2,7 participaciones (297 €)');
+    expect(await balance(broker), 50000 - 29700, reason: 'sobran 3 € y se quedan en la cuenta asociada');
+    expect(await balance(fund), (12.7 * 11000).round());
+    final t = (await repo.watchAccountTxns(fund).first).where((v) => v.txn.kind == 'transfer').toList();
+    expect(t.length, 1, reason: 'una transferencia normal, como las de las aportaciones');
+    // Otra cuenta no cambia la asociada; quitarla y ponerla de nuevo, sí.
+    await inv.investNow(fund, fromAccountId: bank.id, amountMinor: 1000, date: '2026-11-05');
+    expect((await acc(fund)).cashAccountId, broker);
+    await inv.setCashAccount(fund, null);
+    expect((await acc(fund)).cashAccountId, isNull);
+    await inv.setCashAccount(fund, fund);
+    expect((await acc(fund)).cashAccountId, isNull, reason: 'no puede ser ella misma');
+    // No se puede: desde ella misma, desde otra moneda o una cuenta borrada, ni antes de seguir las participaciones.
+    final usd = await repo.createAccount(jarId: jar, name: 'USD', group: 'available', currency: 'USD', openingMinor: 0, locale: 'es');
+    final gone = await repo.createAccount(jarId: jar, name: 'Borrada', group: 'available', currency: 'EUR', openingMinor: 0, locale: 'es');
+    await db.customStatement('UPDATE accounts SET deleted_at = 1 WHERE id = ?', [gone]);
+    for (final from in [fund, usd, gone]) {
+      await expectLater(inv.investNow(fund, fromAccountId: from, amountMinor: 1000, date: '2026-11-05'), throwsArgumentError);
+    }
+    await expectLater(inv.investNow(fund, fromAccountId: broker, amountMinor: 1000, date: '2026-11-01'), throwsArgumentError);
+  });
+
   test('cartera indexada con posiciones añadidas a mano: el efectivo se pone con lo que dice el banco (un ajuste)', () async {
     // El saldo apuntado era 7.000,66 € y las posiciones valen 6.835,82 €; el banco dice 11,40 € de efectivo.
     final cartera = await repo.createAccount(jarId: jar, name: 'Indexa', group: 'investment', currency: 'EUR', openingMinor: 700066, locale: 'es');

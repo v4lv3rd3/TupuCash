@@ -255,6 +255,11 @@ class S {
   String duplicatesSkipped(int n) => _('$n ya estaban apuntados y no se han repetido', "$n were already recorded and weren't duplicated");
   String invalidSkipped(int n) => _('$n filas sin fecha o importe válidos', '$n rows without a valid date or amount');
   String get unitsShort => _('uds.', 'units');
+  String get tradeBuy => _('Compra', 'Purchase');
+  String get tradeSell => _('Venta', 'Sale');
+  /// Compra o venta dentro de una cartera: mueve dinero entre su efectivo y un fondo (el total no cambia).
+  String get tradeInside => _('dentro de la cartera', 'within the portfolio');
+  String get awaitingPrice => _('pendiente de precio', 'awaiting price');
   String get noPriceForUnits => _('Aún no hay precio para pasar esas unidades a dinero: actualiza el precio en la cuenta o pon uno a mano.',
       'There is no price yet to convert those units: update the price on the account or set one by hand.');
   // ── Movimientos: dividir, detalles (0.8.3) ──
@@ -972,6 +977,17 @@ class S {
   String get priceFetchFailed => _('No se ha podido obtener el precio. Puedes ponerlo a mano.', "Couldn't get the price. You can enter it yourself.");
   String get contributions => _('Aportaciones programadas', 'Scheduled contributions');
   String get noContributions => _('Ninguna todavía.', 'None yet.');
+  String get investNow => _('Invertir ahora', 'Invest now');
+  String get investNowHint => _('Una aportación puntual, solo esta vez', 'A one-off contribution, just this once');
+  String get cashAccount => _('Cuenta asociada', 'Linked account');
+  String get cashAccountHint =>
+      _('La de efectivo del bróker (p. ej. MyInvestor): de ahí sale «Invertir ahora» y lo que sobra al comprar se queda ahí',
+          'Your broker cash account: «Invest now» takes the money from it, and leftovers after buying stay there');
+  String get cashAccountNone => _('Ninguna: tócala para elegirla', 'None: tap to choose one');
+  String get noCashAccount => _('Ninguna', 'None');
+  String get investNowDate => _('Día de la compra', 'Purchase date');
+  String get investNowFailed => _('No se ha podido apuntar. Prueba otra vez.', 'Could not save it. Try again.');
+  String investNowDone(String amount) => _('Apuntado: $amount invertidos', 'Saved: $amount invested');
   String get addContribution => _('Programar aportación', 'Schedule a contribution');
   String get addContributionHint => _('Cada mes, directa o a través del bróker', 'Every month, direct or through your broker');
   String fromAccountOnDay(String acc, int day) => _('Desde $acc el día $day', 'From $acc on day $day');

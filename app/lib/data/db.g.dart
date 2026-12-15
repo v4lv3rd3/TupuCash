@@ -929,6 +929,17 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _cashAccountIdMeta = const VerificationMeta(
+    'cashAccountId',
+  );
+  @override
+  late final GeneratedColumn<String> cashAccountId = GeneratedColumn<String>(
+    'cash_account_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _counterpartyIdMeta = const VerificationMeta(
     'counterpartyId',
   );
@@ -977,6 +988,7 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
     assetId,
     unitsSince,
     investDelayDays,
+    cashAccountId,
     counterpartyId,
     dueDate,
   ];
@@ -1158,6 +1170,15 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
         ),
       );
     }
+    if (data.containsKey('cash_account_id')) {
+      context.handle(
+        _cashAccountIdMeta,
+        cashAccountId.isAcceptableOrUnknown(
+          data['cash_account_id']!,
+          _cashAccountIdMeta,
+        ),
+      );
+    }
     if (data.containsKey('counterparty_id')) {
       context.handle(
         _counterpartyIdMeta,
@@ -1278,6 +1299,10 @@ class $AccountsTable extends Accounts with TableInfo<$AccountsTable, Account> {
         DriftSqlType.int,
         data['${effectivePrefix}invest_delay_days'],
       )!,
+      cashAccountId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cash_account_id'],
+      ),
       counterpartyId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}counterparty_id'],
@@ -1336,6 +1361,10 @@ class Account extends DataClass implements Insertable<Account> {
   /// Mientras tanto, ese dinero cuenta como «pendiente de invertir».
   final int investDelayDays;
 
+  /// Fondo suelto: su cuenta asociada (la de efectivo del bróker, p. ej. MyInvestor). De ahí sale el dinero de
+  /// «Invertir ahora» y es la cuenta intermedia por defecto de las aportaciones. Opcional.
+  final String? cashAccountId;
+
   /// Deudas (`subtype` receivable/payable): la persona (tabla `contacts`) y la fecha límite opcional.
   final String? counterpartyId;
   final String? dueDate;
@@ -1364,6 +1393,7 @@ class Account extends DataClass implements Insertable<Account> {
     this.assetId,
     this.unitsSince,
     required this.investDelayDays,
+    this.cashAccountId,
     this.counterpartyId,
     this.dueDate,
   });
@@ -1402,6 +1432,9 @@ class Account extends DataClass implements Insertable<Account> {
       map['units_since'] = Variable<String>(unitsSince);
     }
     map['invest_delay_days'] = Variable<int>(investDelayDays);
+    if (!nullToAbsent || cashAccountId != null) {
+      map['cash_account_id'] = Variable<String>(cashAccountId);
+    }
     if (!nullToAbsent || counterpartyId != null) {
       map['counterparty_id'] = Variable<String>(counterpartyId);
     }
@@ -1445,6 +1478,9 @@ class Account extends DataClass implements Insertable<Account> {
           ? const Value.absent()
           : Value(unitsSince),
       investDelayDays: Value(investDelayDays),
+      cashAccountId: cashAccountId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cashAccountId),
       counterpartyId: counterpartyId == null && nullToAbsent
           ? const Value.absent()
           : Value(counterpartyId),
@@ -1484,6 +1520,7 @@ class Account extends DataClass implements Insertable<Account> {
       assetId: serializer.fromJson<String?>(json['assetId']),
       unitsSince: serializer.fromJson<String?>(json['unitsSince']),
       investDelayDays: serializer.fromJson<int>(json['investDelayDays']),
+      cashAccountId: serializer.fromJson<String?>(json['cashAccountId']),
       counterpartyId: serializer.fromJson<String?>(json['counterpartyId']),
       dueDate: serializer.fromJson<String?>(json['dueDate']),
     );
@@ -1516,6 +1553,7 @@ class Account extends DataClass implements Insertable<Account> {
       'assetId': serializer.toJson<String?>(assetId),
       'unitsSince': serializer.toJson<String?>(unitsSince),
       'investDelayDays': serializer.toJson<int>(investDelayDays),
+      'cashAccountId': serializer.toJson<String?>(cashAccountId),
       'counterpartyId': serializer.toJson<String?>(counterpartyId),
       'dueDate': serializer.toJson<String?>(dueDate),
     };
@@ -1546,6 +1584,7 @@ class Account extends DataClass implements Insertable<Account> {
     Value<String?> assetId = const Value.absent(),
     Value<String?> unitsSince = const Value.absent(),
     int? investDelayDays,
+    Value<String?> cashAccountId = const Value.absent(),
     Value<String?> counterpartyId = const Value.absent(),
     Value<String?> dueDate = const Value.absent(),
   }) => Account(
@@ -1573,6 +1612,9 @@ class Account extends DataClass implements Insertable<Account> {
     assetId: assetId.present ? assetId.value : this.assetId,
     unitsSince: unitsSince.present ? unitsSince.value : this.unitsSince,
     investDelayDays: investDelayDays ?? this.investDelayDays,
+    cashAccountId: cashAccountId.present
+        ? cashAccountId.value
+        : this.cashAccountId,
     counterpartyId: counterpartyId.present
         ? counterpartyId.value
         : this.counterpartyId,
@@ -1616,6 +1658,9 @@ class Account extends DataClass implements Insertable<Account> {
       investDelayDays: data.investDelayDays.present
           ? data.investDelayDays.value
           : this.investDelayDays,
+      cashAccountId: data.cashAccountId.present
+          ? data.cashAccountId.value
+          : this.cashAccountId,
       counterpartyId: data.counterpartyId.present
           ? data.counterpartyId.value
           : this.counterpartyId,
@@ -1650,6 +1695,7 @@ class Account extends DataClass implements Insertable<Account> {
           ..write('assetId: $assetId, ')
           ..write('unitsSince: $unitsSince, ')
           ..write('investDelayDays: $investDelayDays, ')
+          ..write('cashAccountId: $cashAccountId, ')
           ..write('counterpartyId: $counterpartyId, ')
           ..write('dueDate: $dueDate')
           ..write(')'))
@@ -1682,6 +1728,7 @@ class Account extends DataClass implements Insertable<Account> {
     assetId,
     unitsSince,
     investDelayDays,
+    cashAccountId,
     counterpartyId,
     dueDate,
   ]);
@@ -1713,6 +1760,7 @@ class Account extends DataClass implements Insertable<Account> {
           other.assetId == this.assetId &&
           other.unitsSince == this.unitsSince &&
           other.investDelayDays == this.investDelayDays &&
+          other.cashAccountId == this.cashAccountId &&
           other.counterpartyId == this.counterpartyId &&
           other.dueDate == this.dueDate);
 }
@@ -1742,6 +1790,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
   final Value<String?> assetId;
   final Value<String?> unitsSince;
   final Value<int> investDelayDays;
+  final Value<String?> cashAccountId;
   final Value<String?> counterpartyId;
   final Value<String?> dueDate;
   final Value<int> rowid;
@@ -1770,6 +1819,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     this.assetId = const Value.absent(),
     this.unitsSince = const Value.absent(),
     this.investDelayDays = const Value.absent(),
+    this.cashAccountId = const Value.absent(),
     this.counterpartyId = const Value.absent(),
     this.dueDate = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -1799,6 +1849,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     this.assetId = const Value.absent(),
     this.unitsSince = const Value.absent(),
     this.investDelayDays = const Value.absent(),
+    this.cashAccountId = const Value.absent(),
     this.counterpartyId = const Value.absent(),
     this.dueDate = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -1832,6 +1883,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Expression<String>? assetId,
     Expression<String>? unitsSince,
     Expression<int>? investDelayDays,
+    Expression<String>? cashAccountId,
     Expression<String>? counterpartyId,
     Expression<String>? dueDate,
     Expression<int>? rowid,
@@ -1861,6 +1913,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       if (assetId != null) 'asset_id': assetId,
       if (unitsSince != null) 'units_since': unitsSince,
       if (investDelayDays != null) 'invest_delay_days': investDelayDays,
+      if (cashAccountId != null) 'cash_account_id': cashAccountId,
       if (counterpartyId != null) 'counterparty_id': counterpartyId,
       if (dueDate != null) 'due_date': dueDate,
       if (rowid != null) 'rowid': rowid,
@@ -1892,6 +1945,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     Value<String?>? assetId,
     Value<String?>? unitsSince,
     Value<int>? investDelayDays,
+    Value<String?>? cashAccountId,
     Value<String?>? counterpartyId,
     Value<String?>? dueDate,
     Value<int>? rowid,
@@ -1921,6 +1975,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
       assetId: assetId ?? this.assetId,
       unitsSince: unitsSince ?? this.unitsSince,
       investDelayDays: investDelayDays ?? this.investDelayDays,
+      cashAccountId: cashAccountId ?? this.cashAccountId,
       counterpartyId: counterpartyId ?? this.counterpartyId,
       dueDate: dueDate ?? this.dueDate,
       rowid: rowid ?? this.rowid,
@@ -2002,6 +2057,9 @@ class AccountsCompanion extends UpdateCompanion<Account> {
     if (investDelayDays.present) {
       map['invest_delay_days'] = Variable<int>(investDelayDays.value);
     }
+    if (cashAccountId.present) {
+      map['cash_account_id'] = Variable<String>(cashAccountId.value);
+    }
     if (counterpartyId.present) {
       map['counterparty_id'] = Variable<String>(counterpartyId.value);
     }
@@ -2041,6 +2099,7 @@ class AccountsCompanion extends UpdateCompanion<Account> {
           ..write('assetId: $assetId, ')
           ..write('unitsSince: $unitsSince, ')
           ..write('investDelayDays: $investDelayDays, ')
+          ..write('cashAccountId: $cashAccountId, ')
           ..write('counterpartyId: $counterpartyId, ')
           ..write('dueDate: $dueDate, ')
           ..write('rowid: $rowid')
@@ -16071,6 +16130,7 @@ typedef $$AccountsTableCreateCompanionBuilder = AccountsCompanion Function({
   Value<String?> assetId,
   Value<String?> unitsSince,
   Value<int> investDelayDays,
+  Value<String?> cashAccountId,
   Value<String?> counterpartyId,
   Value<String?> dueDate,
   Value<int> rowid,
@@ -16100,6 +16160,7 @@ typedef $$AccountsTableUpdateCompanionBuilder = AccountsCompanion Function({
   Value<String?> assetId,
   Value<String?> unitsSince,
   Value<int> investDelayDays,
+  Value<String?> cashAccountId,
   Value<String?> counterpartyId,
   Value<String?> dueDate,
   Value<int> rowid,
@@ -16231,6 +16292,11 @@ class $$AccountsTableFilterComposer
 
   ColumnFilters<int> get investDelayDays => $composableBuilder(
     column: $table.investDelayDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cashAccountId => $composableBuilder(
+    column: $table.cashAccountId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -16374,6 +16440,11 @@ class $$AccountsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get cashAccountId => $composableBuilder(
+    column: $table.cashAccountId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get counterpartyId => $composableBuilder(
     column: $table.counterpartyId,
     builder: (column) => ColumnOrderings(column),
@@ -16478,6 +16549,11 @@ class $$AccountsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get cashAccountId => $composableBuilder(
+    column: $table.cashAccountId,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get counterpartyId => $composableBuilder(
     column: $table.counterpartyId,
     builder: (column) => column,
@@ -16539,6 +16615,7 @@ class $$AccountsTableTableManager
                 Value<String?> assetId = const Value.absent(),
                 Value<String?> unitsSince = const Value.absent(),
                 Value<int> investDelayDays = const Value.absent(),
+                Value<String?> cashAccountId = const Value.absent(),
                 Value<String?> counterpartyId = const Value.absent(),
                 Value<String?> dueDate = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -16567,6 +16644,7 @@ class $$AccountsTableTableManager
                 assetId: assetId,
                 unitsSince: unitsSince,
                 investDelayDays: investDelayDays,
+                cashAccountId: cashAccountId,
                 counterpartyId: counterpartyId,
                 dueDate: dueDate,
                 rowid: rowid,
@@ -16597,6 +16675,7 @@ class $$AccountsTableTableManager
                 Value<String?> assetId = const Value.absent(),
                 Value<String?> unitsSince = const Value.absent(),
                 Value<int> investDelayDays = const Value.absent(),
+                Value<String?> cashAccountId = const Value.absent(),
                 Value<String?> counterpartyId = const Value.absent(),
                 Value<String?> dueDate = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -16625,6 +16704,7 @@ class $$AccountsTableTableManager
                 assetId: assetId,
                 unitsSince: unitsSince,
                 investDelayDays: investDelayDays,
+                cashAccountId: cashAccountId,
                 counterpartyId: counterpartyId,
                 dueDate: dueDate,
                 rowid: rowid,

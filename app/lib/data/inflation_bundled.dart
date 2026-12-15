@@ -1,6 +1,6 @@
 // Generado a partir de la API del INE (tabla 24077, índice general nacional). No editar a mano.
 
-/// Copia del IPC que viene con la app (2002-01 a 2026-10): sirve hasta que llegan datos nuevos (de tu servidor o del
+/// Copia del IPC que viene con la app (2002-01 a 2026-11): sirve hasta que llegan datos nuevos (de tu servidor o del
 /// INE). Se rehace en cada versión (`tool/update_inflation.py`); la inflación futura nunca sale de aquí (se estima con los datos).
 const bundledInflation = <(String, double)>[
   ('2002-01', 58.717), ('2002-02', 58.768), ('2002-03', 59.253), ('2002-04', 60.058),
@@ -77,5 +77,5 @@ const bundledInflation = <(String, double)>[
   ('2025-09', 100.059), ('2025-10', 100.748), ('2025-11', 100.943), ('2025-12', 101.289),
   ('2026-01', 100.836), ('2026-02', 101.261), ('2026-03', 102.44), ('2026-04', 102.883),
   ('2026-05', 102.951), ('2026-06', 103.598), ('2026-07', 103.899), ('2026-08', 104.638),
-  ('2026-09', 104.978), ('2026-10', 105.651),
+  ('2026-09', 104.978), ('2026-10', 105.651), ('2026-11', 105.023),
 ];

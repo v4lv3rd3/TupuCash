@@ -66,6 +66,10 @@ class Accounts extends Table with SyncColumns {
   /// Mientras tanto, ese dinero cuenta como «pendiente de invertir».
   IntColumn get investDelayDays => integer().withDefault(const Constant(0))();
 
+  /// Fondo suelto: su cuenta asociada (la de efectivo del bróker, p. ej. MyInvestor). De ahí sale el dinero de
+  /// «Invertir ahora» y es la cuenta intermedia por defecto de las aportaciones. Opcional.
+  TextColumn get cashAccountId => text().nullable()();
+
   /// Deudas (`subtype` receivable/payable): la persona (tabla `contacts`) y la fecha límite opcional.
   TextColumn get counterpartyId => text().nullable()();
   TextColumn get dueDate => text().nullable()();
@@ -366,7 +370,7 @@ class AppDatabase extends _$AppDatabase {
       e is DatabaseConnection ? ApplyInterceptorConnection(e).interceptWith(PerfInterceptor()) : e.interceptWith(PerfInterceptor());
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -445,7 +449,30 @@ class AppDatabase extends _$AppDatabase {
             final tx = (await customSelect("PRAGMA table_info('transactions')").get()).map((r) => r.read<String>('name')).toSet();
             if (!tx.contains('time')) await m.addColumn(txns, txns.time);
           }
+          if (from < 15) {
+            // Cuenta asociada de cada cuenta de inversión: la de donde sale su aportación programada. Las que no tienen
+            // aportación se quedan sin ella hasta que se elija.
+            final ac = (await customSelect("PRAGMA table_info('accounts')").get()).map((r) => r.read<String>('name')).toSet();
+            if (!ac.contains('cash_account_id')) await m.addColumn(accounts, accounts.cashAccountId);
+            await fillCashAccounts();
+          }
         },
+      );
+
+  /// Pone la cuenta asociada a las cuentas de inversión que no la tienen: la cuenta de donde sale su aportación
+  /// programada (la intermedia, si va a través de otra cuenta).
+  Future<void> fillCashAccounts() => customStatement(
+        '''
+        UPDATE accounts SET cash_account_id = (
+          SELECT s.account_id FROM schedules s JOIN accounts src ON src.id = s.account_id
+          WHERE s.to_account_id = accounts.id AND s.kind = 'transfer' AND s.deleted_at IS NULL AND src.deleted_at IS NULL
+          ORDER BY s.created_at LIMIT 1
+        ), updated_at = ?
+        WHERE "group" IN ('investment', 'crypto', 'asset') AND cash_account_id IS NULL AND deleted_at IS NULL AND EXISTS (
+          SELECT 1 FROM schedules s WHERE s.to_account_id = accounts.id AND s.kind = 'transfer' AND s.deleted_at IS NULL
+        )
+        ''',
+        [DateTime.now().toUtc().millisecondsSinceEpoch],
       );
 
   /// v2: las subcategorías genéricas pasan a tener icono propio. Solo cambia las que siguen

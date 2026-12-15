@@ -24,11 +24,26 @@ class AdminApp extends StatefulWidget {
   const AdminApp({super.key, required this.client, this.username, this.onClient});
 
   @override
-  State<AdminApp> createState() => _AdminAppState();
+  State<AdminApp> createState() => AdminAppState();
 }
 
-class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
+class AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
   final _nav = GlobalKey<NavigatorState>();
+  final _shell = GlobalKey<_AdminShellState>();
+
+  /// «Atrás» dentro de la app (Android). Ahí el panel va en una página de la app, y Flutter le da «atrás» primero a la
+  /// app, que cerraría el panel entero (aunque hubiera un diálogo abierto o se pudiera volver a otra sección). La
+  /// página lo para y pregunta aquí: se cierra lo que haya encima (diálogo, página, menú lateral) o se vuelve a la
+  /// sección anterior; si no queda nada, se queda en el panel (al cliente solo con «Cliente»). Devuelve false solo
+  /// mientras no se ha entrado (en la entrada no hay botón «Cliente»): entonces sí se sale.
+  Future<bool> back() async {
+    final nav = _nav.currentState;
+    if (nav != null && await nav.maybePop()) return true;
+    final shell = _shell.currentState;
+    if (shell == null) return false;
+    shell._back();
+    return true;
+  }
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   Map<String, dynamic>? user;
   bool checking = true;
@@ -91,6 +106,7 @@ class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
           : user == null
               ? LoginPage(client: widget.client, username: widget.username, onIn: (u) => setState(() => user = u))
               : AdminShell(
+                  key: _shell,
                   client: widget.client,
                   user: user!,
                   onClient: widget.onClient,

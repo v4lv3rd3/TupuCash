@@ -87,13 +87,19 @@ class TxnTile extends ConsumerWidget {
     final isInvest = isTransfer && investGroups.contains(v.toAccount?.group);
     // Ajuste sobre una cuenta de inversión: actualización de su valor.
     final isReval = t.kind == 'adjustment' && {...investGroups, 'asset'}.contains(v.account?.group);
+    // Compra o venta dentro de una cartera: efectivo → fondo en la misma cuenta. Para la cuenta suma 0, pero se enseña lo
+    // comprado (en neutro, como una transferencia) y qué se compró.
+    final tradeLine = t.kind == 'trade' ? v.lines.where((l) => l.assetId != null).firstOrNull : null;
+    final isTrade = tradeLine != null;
     final cat = v.category;
-    final color = isInvest || isReval
+    final color = isInvest || isReval || isTrade
         ? context.accent.color
         : isTransfer
             ? T.textDim
             : (cat == null ? T.textDim : T.categoryColor(cat.color));
-    final icon = isInvest
+    final icon = isTrade
+        ? 'cart'
+        : isInvest
         ? 'chart'
         : isReval
             ? 'trend'
@@ -111,8 +117,16 @@ class TxnTile extends ConsumerWidget {
       'opening' => s.opening,
       _ => cat == null ? '' : (v.parentCategory != null ? '${v.parentCategory!.name} › ${cat.name}' : cat.name),
     };
-    final title = t.note.isNotEmpty ? t.note : (isTransfer || isReval || splitN > 1 ? catName : (cat?.name ?? catName));
-    final sub = isTransfer
+    final tradeName = isTrade ? (ref.watch(assetsProvider).value?[tradeLine.assetId])?.name : null;
+    final tradeTitle = isTrade
+        ? [tradeLine.amountMinor < 0 ? s.tradeSell : s.tradeBuy, if (tradeName != null && tradeName.isNotEmpty) tradeName].join(' · ')
+        : null;
+    final title = t.note.isNotEmpty
+        ? t.note
+        : tradeTitle ?? (isTransfer || isReval || splitN > 1 ? catName : (cat?.name ?? catName));
+    final sub = isTrade
+        ? [if (t.note.isNotEmpty) tradeTitle!, v.account?.name ?? '', s.tradeInside].where((x) => x.isNotEmpty).join(' · ')
+        : isTransfer
         ? '${t.note.isNotEmpty ? '$catName · ' : ''}${v.account?.name ?? ''} → ${v.toAccount?.name ?? ''}'
         : [if (t.note.isNotEmpty || v.parentCategory != null) catName, v.account?.name ?? ''].where((x) => x.isNotEmpty).join(' · ');
 
@@ -122,8 +136,10 @@ class TxnTile extends ConsumerWidget {
     final timed = t.time == null ? sub : [t.time!, if (sub.isNotEmpty) sub].join(' · ');
     final subLine = by == null ? timed : [s.byAuthor(by), if (timed.isNotEmpty) timed].join(' · ');
 
-    final amount = v.displayMinor;
-    final amountColor = isTransfer ? T.textDim : (amount > 0 ? T.income : T.text);
+    final amount = isTrade ? tradeLine.amountMinor.abs() : v.displayMinor;
+    final amountColor = isTransfer || isTrade ? T.textDim : (amount > 0 ? T.income : T.text);
+    // Una compra aún sin participaciones (el fondo publica el precio de su día más tarde).
+    final units = _units(ref, locale) ?? (isTrade && tradeLine.quantityMinor == null ? s.awaitingPrice : null);
     final today = dateKey(DateTime.now());
     final planned = t.status == 'planned';
     final overdue = planned && t.date.compareTo(today) < 0;
@@ -145,10 +161,10 @@ class TxnTile extends ConsumerWidget {
           const SizedBox(width: 8),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text(
-              isTransfer ? Money.format(amount, v.currency, locale: locale) : Money.format(amount, v.currency, locale: locale, signed: true),
+              isTransfer || isTrade ? Money.format(amount, v.currency, locale: locale) : Money.format(amount, v.currency, locale: locale, signed: true),
               style: T.tx(15, FontWeight.w800, amountColor),
             ),
-            if (_units(ref, locale) case final u?) Text(u, style: T.tx(12, FontWeight.w600, T.textDim)),
+            if (units case final u?) Text(u, style: T.tx(12, FontWeight.w600, T.textDim)),
             if (planned) ...[
               const SizedBox(height: 3),
               _Badge(overdue ? s.overdue : s.planned, overdue ? T.expense : T.warning),
