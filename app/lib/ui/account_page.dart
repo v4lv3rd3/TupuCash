@@ -19,6 +19,7 @@ import 'loan_page.dart';
 import 'txn_pages.dart';
 import 'accrual.dart';
 import 'interest_sheet.dart';
+import 'invest_wizard.dart';
 import 'theme.dart';
 import 'txn_actions.dart';
 import 'widgets.dart';
@@ -423,6 +424,7 @@ Future<void> showNewAccountSheet(BuildContext context, WidgetRef ref) async {
   final desc = TextEditingController();
   final opening = TextEditingController();
   var group = 'available';
+  var wizard = false;
   final jar = ref.read(currentJarProvider);
   if (jar == null) return;
   final ok = await showModalBottomSheet<bool>(
@@ -448,6 +450,25 @@ Future<void> showNewAccountSheet(BuildContext context, WidgetRef ref) async {
               for (final g in accountGroups)
                 ChoiceChip(label: Text(s.groupLabel(g)), selected: group == g, onSelected: (_) => setState(() => group = g)),
             ])),
+            // Inversión: el asistente crea las cuentas enlazadas (efectivo del bróker y fondos, o una cartera).
+            if (group == 'investment') ...[
+              const SizedBox(height: 12),
+              Material(
+                color: context.accent.container,
+                borderRadius: BorderRadius.circular(16),
+                child: ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  leading: Icon(Icons.auto_awesome_rounded, color: context.accent.color),
+                  title: Text(s.wizOpen, style: T.tx(14, FontWeight.w700, T.text)),
+                  subtitle: Text(s.wizOpenSub, style: T.tx(12, FontWeight.w500, T.textDim)),
+                  trailing: Icon(Icons.chevron_right_rounded, color: T.textDim),
+                  onTap: () {
+                    wizard = true;
+                    Navigator.pop(ctx, false);
+                  },
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(
               controller: desc,
@@ -474,6 +495,7 @@ Future<void> showNewAccountSheet(BuildContext context, WidgetRef ref) async {
       ),
     ),
   );
+  if (wizard && context.mounted) return InvestWizardPage.open(context);
   if (ok != true) return;
   final repo = ref.read(repositoryProvider);
   final id = await repo.createAccount(

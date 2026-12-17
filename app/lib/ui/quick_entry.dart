@@ -123,6 +123,10 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
   bool get _future => dateKey(date).compareTo(dateKey(DateTime.now())) > 0;
   String note = '';
   bool showNote = false;
+
+  /// Un solo controlador para la nota (no uno nuevo en cada redibujo: el cursor saltaba al final y se perdía lo que se
+  /// estaba corrigiendo).
+  final noteCtrl = TextEditingController();
   List<String> recent = const [];
   bool saving = false;
 
@@ -281,6 +285,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         expr = d.exprText != null ? AmountExpression(d.exprText!, d.inUnits ? 8 : 2) : AmountExpression(d.amountText);
         inUnits = d.inUnits;
         note = d.note;
+        noteCtrl.text = d.note;
         if (d.date != null) date = d.date!;
         planTime = d.time;
         if (d.split != null && d.split!.length > 1) split = d.split;
@@ -658,6 +663,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
   @override
   void dispose() {
     searchCtrl.dispose();
+    noteCtrl.dispose();
     super.dispose();
   }
 
@@ -1464,7 +1470,11 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         for (final o in [
           ('qe.date', Icons.calendar_today_rounded, dateText(), pickDate, false),
           ('qe.note', newDebt ? Icons.label_rounded : Icons.notes_rounded, note.isEmpty ? (newDebt ? s.conceptShort : s.note) : note,
-              () => setState(() => showNote = !showNote), showNote || note.isNotEmpty),
+              () => setState(() {
+                    showNote = !showNote;
+                    // Al abrirla, el cursor al final de lo escrito.
+                    if (showNote) noteCtrl.selection = TextSelection.collapsed(offset: noteCtrl.text.length);
+                  }), showNote || note.isNotEmpty),
           if (newDebt)
             ('qe.due', Icons.event_rounded, dueDate == null ? s.dueShort : s.shortDate(dueDate!), pickDue, dueDate != null),
           if (!simple && !debt && widget.draft?.isEdit != true && split == null)
@@ -1511,7 +1521,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         const SizedBox(height: 10),
         TextField(
           autofocus: true,
-          controller: TextEditingController(text: note)..selection = TextSelection.collapsed(offset: note.length),
+          controller: noteCtrl,
           onChanged: (v) {
             note = v;
             _dirty = true;
@@ -1572,10 +1582,12 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
           child: Text(unitsMode ? (expr.value > 0 ? '$verb · $shown' : verb) : (cents > 0 ? '$verb · ${Money.format(cents, currency, locale: locale)}' : verb)),
         ),
       ));
-    // Con teclado (ordenador, tablet con teclado): cifras, coma o punto, operaciones, borrar e Intro para guardar. Si
-    // se está escribiendo la nota, las teclas son de la nota (el campo de texto las atiende antes).
+    // Con teclado (ordenador, tablet con teclado): cifras, coma o punto, operaciones, borrar e Intro para guardar.
+    // Si se está escribiendo en un campo de texto (la nota…), las teclas son de ese campo: en Android la tecla de borrar
+    // del teclado del móvil también llega aquí, y borraba el importe en vez de la nota.
     KeyEventResult onKey(FocusNode node, KeyEvent e) {
       if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+      if (_typingInTextField(node)) return KeyEventResult.ignored;
       final k = switch (e.logicalKey) {
         LogicalKeyboardKey.backspace => '⌫',
         LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter => '=',
@@ -2062,3 +2074,10 @@ class _OptionButton extends StatelessWidget {
   }
 }
 
+/// Si el foco está en un campo de texto por debajo de [node] (la nota, un buscador…): entonces las teclas son suyas.
+bool _typingInTextField(FocusNode node) {
+  final f = FocusManager.instance.primaryFocus;
+  if (f == null || f == node) return false;
+  final ctx = f.context;
+  return ctx != null && (ctx.widget is EditableText || ctx.findAncestorStateOfType<EditableTextState>() != null);
+}

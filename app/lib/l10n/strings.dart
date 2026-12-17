@@ -977,6 +977,50 @@ class S {
   String get priceFetchFailed => _('No se ha podido obtener el precio. Puedes ponerlo a mano.', "Couldn't get the price. You can enter it yourself.");
   String get contributions => _('Aportaciones programadas', 'Scheduled contributions');
   String get noContributions => _('Ninguna todavía.', 'None yet.');
+  // Asistente de inversión.
+  String get wizTitle => _('Nueva inversión', 'New investment');
+  String get wizOpen => _('¿Fondos o una cartera? Te ayudo a montarlo', 'Funds or a portfolio? Let me help you set it up');
+  String get wizOpenSub => _('Crea las cuentas enlazadas según cómo lo tienes en tu banco', 'Creates the linked accounts the way your bank has them');
+  String get wizQuestion => _('¿Cómo lo tienes?', 'How do you hold it?');
+  String get wizBrokerTitle => _('Fondos en un banco o bróker, cada uno por su lado', 'Funds at a bank or broker, each on its own');
+  String get wizBrokerSub => _('Con una cuenta de efectivo de donde sale el dinero para comprar. P. ej. MyInvestor, Openbank, Renta 4.',
+      'With a cash account the money to buy comes from. E.g. MyInvestor, Openbank, Renta 4.');
+  String get wizPortfolioTitle => _('Una cartera que lo reparte sola', 'A portfolio that splits it for you');
+  String get wizPortfolioSub => _('Una sola cuenta con su efectivo y varios fondos, y lo que metes se reparte por porcentajes. P. ej. Indexa Capital, Finizens.',
+      'One account with its cash and several funds; what you put in is split by percentages. E.g. Indexa Capital, Finizens.');
+  String get wizRecommended => _('Lo más habitual', 'The most common');
+  String get wizBrokerHint => _(
+      'Se crea la cuenta de efectivo del bróker y una cuenta por cada fondo, enlazadas: el dinero pasa de tu banco a la de efectivo y de ahí a cada fondo. Lo que sobra al comprar se queda en la de efectivo.',
+      'This creates the broker cash account and one account per fund, linked: money goes from your bank to the cash account and from there to each fund. Leftovers after buying stay in the cash account.');
+  String get wizCashStep => _('Cuenta de efectivo del bróker', 'Broker cash account');
+  String get wizCashNew => _('Crear una', 'Create one');
+  String get wizCashExisting => _('Ya la tengo', 'I already have it');
+  String get wizCashName => _('Nombre de la cuenta de efectivo', 'Cash account name');
+  String get wizCashReady => _('Cuenta de efectivo', 'Cash account');
+  String get wizCashFirst => _('Antes, la cuenta de efectivo.', 'First, the cash account.');
+  String get wizRemunerated => _('Es remunerada', 'It pays interest');
+  String get wizRemuneratedSub => _('Al terminar te pregunto el interés', 'You will be asked for the rate at the end');
+  String get wizFundsStep => _('Tus fondos', 'Your funds');
+  String get wizAddFund => _('Añadir fondo', 'Add fund');
+  String get wizAddAnotherFund => _('Añadir otro fondo', 'Add another fund');
+  String get wizFundPlaceholder => _('Fondo', 'Fund');
+  String get wizHasMonthly => _('Con aportación programada', 'With a scheduled contribution');
+  String get wizNoMonthly => _('Sin aportación programada', 'No scheduled contribution');
+  String get wizDoneStep => _('Listo', 'Done');
+  String get wizBrokerDone => _(
+      'Cada fondo es una cuenta. Para meter dinero una vez, «Invertir ahora» en el fondo; para cada mes, «Programar aportación».',
+      'Each fund is an account. To put money in once, «Invest now» on the fund; for every month, «Schedule a contribution».');
+  String get wizFinish => _('Terminar', 'Finish');
+  String get wizPortfolioHint => _(
+      'Una cuenta con su efectivo y sus fondos. Pasas dinero desde tu banco (p. ej. Cajamar −500 €, cartera +500 € de efectivo) y la cartera compra: efectivo −10 € y fondo +10 €, así que el total de la cartera no cambia al comprar.',
+      'One account with its cash and its funds. You move money from your bank (e.g. bank −500 €, portfolio +500 € cash) and the portfolio buys: cash −10 € and fund +10 €, so buying does not change the portfolio total.');
+  String get wizPortfolioName => _('Nombre de la cartera', 'Portfolio name');
+  String get wizCreatePortfolio => _('Crear la cartera', 'Create the portfolio');
+  String get wizPositionsStep => _('Sus fondos', 'Its funds');
+  String get wizMoneyStep => _('Cómo entra el dinero', 'How money comes in');
+  String get wizPortfolioMoney => _(
+      'Con una aportación programada desde tu banco (o una transferencia cuando quieras). Lo que llega se reparte según el porcentaje de cada fondo, que pones en la cartera.',
+      'With a scheduled contribution from your bank (or a transfer whenever you like). What arrives is split by each fund\'s percentage, set in the portfolio.');
   String get investNow => _('Invertir ahora', 'Invest now');
   String get investNowHint => _('Una aportación puntual, solo esta vez', 'A one-off contribution, just this once');
   String get cashAccount => _('Cuenta asociada', 'Linked account');

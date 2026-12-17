@@ -93,6 +93,42 @@ void main() {
     expect(txns.map((t) => (t.date, t.status)), [(key, 'planned')]);
   });
 
+  testWidgets('borrar mientras se escribe la nota borra la nota, no el importe', (tester) async {
+    await start(tester);
+    final ctx = tester.element(find.byType(Scaffold).first);
+    // ignore: unawaited_futures
+    QuickEntryPage.open(ctx);
+    await settle(tester);
+    await tap(tester, find.text('Comida'));
+    if (find.text('Todo Comida').evaluate().isNotEmpty) await tap(tester, find.text('Todo Comida'));
+    await type(tester, '25');
+    expect(find.textContaining('25,00'), findsWidgets);
+    await tap(tester, find.text('Nota'));
+    final note = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Nota');
+    await tester.enterText(note, 'Dinero de la comunón');
+    await settle(tester);
+    // Corregir en medio: el cursor detrás de la «ó» de «comunón».
+    final ctl = tester.widget<TextField>(note).controller!;
+    ctl.selection = TextSelection.collapsed(offset: 'Dinero de la comunó'.length);
+    await tester.pump();
+    // La tecla de borrar (en Android también la del teclado del móvil) llega con el foco en la nota.
+    for (var i = 0; i < 2; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+    }
+    await settle(tester);
+    expect(find.textContaining('25,00'), findsWidgets, reason: 'el importe no cambia');
+    // Lo de la nota es del campo: se escribe donde está el cursor, aunque la pantalla se redibuje.
+    await tester.enterText(note, 'Dinero de la comunión');
+    await settle(tester);
+    expect(tester.widget<TextField>(note).controller!.text, 'Dinero de la comunión');
+    // Las cifras escritas en la nota tampoco van al importe.
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
+    await settle(tester);
+    expect(find.textContaining('25,00'), findsWidgets);
+    expect(find.textContaining('257'), findsNothing);
+  });
+
   testWidgets('al guardar algo de hoy sin hora se pregunta: la de ahora, sin hora o no volver a preguntar', (tester) async {
     await start(tester);
     final container = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
